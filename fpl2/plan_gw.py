@@ -24,12 +24,19 @@ import json, os, sys, urllib.request
 from pathlib import Path
 import numpy as np, pandas as pd
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from fpl2 import availability as av, config as C, optimise          # noqa: E402
+from fpl2 import (availability as av, concentration as cc,          # noqa: E402
+                  config as C, optimise)
 
 API = "https://fantasy.premierleague.com/api"
 HDR = {"User-Agent": "Mozilla/5.0"}
 ENTRY = int(os.environ.get("FPL_ENTRY") or 0)   # export FPL_ENTRY=<your team id>
 MIN_CHANCE, MIN_GAIN = 75, 0.30
+# Club concentration as a PRICE. CLUB_PENALTY = 0.0 is OFF and is the
+# default, so behaviour is unchanged unless it is set. See concentration.py:
+# S64 measured the risk as real but small (0.62 points of sd on a ~50-point
+# week), which is exactly the shape a soft constraint is for.
+CLUB_CAP = int(os.environ.get("CLUB_CAP", cc.DEFAULT_CAP))
+CLUB_PENALTY = float(os.environ.get("CLUB_PENALTY", "0.0"))
 
 
 def get(u):
@@ -209,17 +216,30 @@ def main():
                             pd.DataFrame([i])], ignore_index=True)
             _, nc, tot = best(ns)
             if np.isfinite(tot):
+                # the PRICE of concentration, charged only on the change so a
+                # squad already over the cap is not penalised for standing still
+                dp = (cc.penalty(club, CLUB_CAP, CLUB_PENALTY)
+                      - cc.penalty(squad.team, CLUB_CAP, CLUB_PENALTY))
                 rows.append({"out": o["name"], "out_xp": o.xp, "in": i["name"],
                              "in_team": i.team, "in_xp": i.xp,
-                             "spend": i.cost - o.cost, "gain": tot - base,
+                             "spend": i.cost - o.cost, "gain": tot - base - dp,
+                             "raw_gain": tot - base, "club_cost": -dp,
                              "new_cap": nc["name"]})
     T = pd.DataFrame(rows)
     if T.empty:
         print("  no legal transfer found"); return
     T = T.sort_values("gain", ascending=False).head(10)
-    print(T.to_string(index=False, formatters={
+    cols = ["out", "out_xp", "in", "in_team", "in_xp", "spend", "gain", "new_cap"]
+    if CLUB_PENALTY:
+        cols = ["out", "in", "in_team", "spend", "raw_gain", "club_cost",
+                "gain", "new_cap"]
+    print(T[cols].to_string(index=False, formatters={
         "out_xp": "{:.2f}".format, "in_xp": "{:.2f}".format,
-        "spend": "£{:+.1f}m".format, "gain": "{:+.2f}".format}))
+        "spend": "£{:+.1f}m".format, "gain": "{:+.2f}".format,
+        "raw_gain": "{:+.2f}".format, "club_cost": "{:+.2f}".format}))
+    print(f"  squad clubs: {cc.describe(squad.team, CLUB_CAP)}"
+          + (f"   | penalty £{CLUB_PENALTY:.2f} xp per player beyond {CLUB_CAP}"
+             if CLUB_PENALTY else "   | CLUB_PENALTY=0 (off)"))
     top = T.iloc[0]
     print(f"\n  best: {top['out']} -> {top['in']} ({top['in_team']}), "
           f"{top['gain']:+.2f} xp, spend £{top['spend']:+.1f}m")
