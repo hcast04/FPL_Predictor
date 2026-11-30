@@ -5748,6 +5748,99 @@ shuffle BEFORE building the feature, not after.
 
 ---
 
+## S69 — the FORM BLEND, re-tested on the repaired model. Still no.
+
+`fpl2/run_form_blend.py`. The user asked whether players in good form should
+be valued more. F5 answered that in the old regime -- "top-10 realised points
+worse at EVERY weight in EVERY season, best weight = 0.0" -- and F4, F20/F29
+and O54 each rejected a different flavour of the same idea.
+
+**Why re-test anyway.** F5 was measured on THREE seasons against a model that
+no longer exists: since then M26 fixed a forecast of zero goals on 5 of 8
+folds, M27 retracted a ceiling clipping predictions to zero, S63 found the
+live path served form through g-2 (+36.1 pts/season) and M34 found the
+decided week reached the model with no opponent. S61 re-tested F4 after
+repairs and S57 re-tested the horizon; this is the same move.
+
+**What is actually being asked.** The model ALREADY uses form -- every
+feature is a lagged rolling window. The question is whether to OVER-weight
+recent points beyond what the fitted model chose:
+
+    signal = (1 - w) * xp + w * k * form_r3
+
+`k` rescales form onto xp's units so `w` blends rather than rescales.
+Metric 1, K = 12 neutral squads, G = 8 seasons.
+
+| weight | per season | t | p | MDE | seasons |
+|---:|---:|---:|---:|---:|---:|
+| 0.00 | reference | | | | |
+| 0.10 | -2.4 | -0.73 | 0.489 | 9.1 | 3/8 |
+| 0.20 | -7.8 | -1.23 | 0.258 | 17.6 | 2/8 |
+| 0.35 | -15.7 | -1.19 | 0.274 | 37.1 | 1/8 |
+| 0.50 | -25.9 | -1.49 | 0.179 | 48.5 | 1/8 |
+| 0.75 | **-44.9** | -2.04 | 0.081 | 61.7 | 1/8 |
+
+**No single arm is resolvable** -- the largest |t| is 2.04 against a 2.36 bar.
+**The DOSE-RESPONSE is the finding.** Per-gameweek deltas run
+-0.062, -0.204, -0.414, -0.682, -1.182: monotone decreasing, every increment
+worse than the last, across eight seasons. A clean gradient in the wrong
+direction is far more informative than any one arm, and it reproduces F5's
+shape exactly on a model F5 never saw.
+
+**2024-25 goes the OTHER way** (+2.8/gw at w=0.75), alone of the eight. That
+is the warning: a three-season test that happened to include it and exclude
+the rest would have reported a discovery. F5 was measured on three seasons
+and got the right answer; it could as easily not have.
+
+**Not added. Fifth refutation of the same idea** (F4, F5, F20/F29, O54, S69).
+The fitted model's own weighting of recent form beats any hand-imposed blend.
+
+---
+
+## M38 — club concentration priced instead of forbidden
+
+`fpl2/fpl2/concentration.py`. The user set a max-2-per-club rule at the GW9
+wildcard, where it cost **0.00** against the max-3 optimum. It then eroded:
+GW10's Muharemovic -> Truffert took BOU to three and **nothing flagged it**,
+because the rule lived only in `build_wildcard_now`'s `WC_VARIANT` and
+`plan_gw` enforces only `C.MAX_PER_CLUB = 3`, the FPL limit. By GW12 the
+recommended transfer would have taken a SECOND club to three. **The user
+caught it: "Is it not strange that we made a rule against 3 of the same team
+and its the 3rd week where we have this?"**
+
+**Why a price and not a rule.** Restoring max-2 at GW12 cost **2.81 xp over
+GW12-15**, where honouring it at GW9 had cost nothing. A binary rule cannot
+express "free is worth taking, 2.81 is worth discussing". And S64 already
+measured what the risk IS: same-club pairs are POSITIVELY correlated (+0.417
+for two defenders sharing a clean sheet), so concentration raises variance
+rather than lowering expectation -- worth 0.62 points of sd on a ~50-point
+week. Real, and small.
+
+    penalty = CLUB_PENALTY * (players beyond CLUB_CAP at any one club)
+
+charged on the CHANGE, so a squad already over the cap is not billed for
+standing still, and **symmetric**: at cap 1 it credits +1.50 for selling from
+a doubled-up club, not only charges for buying into one.
+
+**`CLUB_PENALTY = 0.0` is the default and the output is BYTE-IDENTICAL to the
+pre-change code** -- verified by diffing full `plan_gw` runs, because a
+decision tool that silently changes its advice is worse than one that cannot
+express a preference.
+
+**What it cost in the week it was restored: -6 realised points.** Odegaard
+returned 1 (57 minutes, substituted) against Rayan's 2, while the
+points-optimal Barry -> Calvert-Lewin returned 7 against 2. The -2.81 xp
+estimate was over four gameweeks; one week came in at -6. That is the spread
+this instrument cannot resolve, and the reason the preference is the user's
+to price rather than the model's to impose.
+
+**R66: a preference expressed once must live in the tooling, or it decays one
+decision at a time.** The max-2 rule was honoured at the wildcard, broken two
+gameweeks later by a recommendation that never mentioned it, and only noticed
+three weeks after that.
+
+---
+
 ---
 
 # Appendix — script index
@@ -5802,3 +5895,4 @@ shuffle BEFORE building the feature, not after.
 | `fpl2/pull_managers.py` | Scrape every PL managerial spell (S67/O60) |
 | `fpl2/run_managers.py` | Do managers carry an attacking signature? Placebo-controlled (S67) |
 | `fpl2/run_mgr_signal.py` | Does manager identity predict beyond the club? Shuffle-controlled (S68) |
+| `fpl2/run_form_blend.py` | Should form be over-weighted? Dose-response, 8 seasons (S69) |
