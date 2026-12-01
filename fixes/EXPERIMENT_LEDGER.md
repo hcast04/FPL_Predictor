@@ -5841,6 +5841,60 @@ three weeks after that.
 
 ---
 
+## S70 — a STALE Understat costs nothing measurable
+
+`fpl2/run_us_stale.py`. understat.com went down on 2026-11-05 and has served
+one 26,719-byte holding page since. `understat.staleness` reported the gap
+honestly and every live run printed a warning, but for FOUR WEEKS the only
+thing said about its cost was "I have not measured it". This measures it.
+
+**The outage itself cannot be measured** -- there is no fresh data to compare
+against. The SHAPE can, on seasons where Understat is complete: freeze it at
+GW20, forecast GW21-30, compare against the same model with Understat
+current.
+
+| arm | per gw | vs fresh | per season | t | MDE |
+|---|---:|---:|---:|---:|---:|
+| fresh | 59.427 | reference | | | |
+| **frozen** | 59.583 | **+0.156** | **+5.9** | 1.67 | 10.0 |
+| none | 58.204 | -1.223 | -46.5 | -1.06 | 122.2 |
+
+**A frozen Understat scored slightly BETTER than a current one**, nowhere
+near resolvable. And there is **no dose-response**: cost by weeks past the
+freeze runs +0.000, +0.271, -0.125, +0.535, -0.021. If staleness hurt, that
+column would trend; it does not.
+
+### The control refuses to bound it, and that is worth stating
+
+`none` -- dropping Understat entirely -- came in at **-46.5/season with an
+MDE of 122.2**. That is not a measurement, it is a shrug. The arm meant to
+bound the problem is too noisy to bound anything.
+
+So the claim is narrow and should stay narrow: **staleness is not detectably
+costly**. Whether Understat is worth carrying AT ALL is a different question
+this design cannot answer, and M27's +47.7 xG remains the evidence for it.
+
+### Why G = 4, and why more seasons will not help
+
+Expected stats exist only from 2022-23, and `data.apply_coverage_mask` NaNs
+2022-23 GW1-32 where they were never collected (M20). Four seasons carry
+usable Understat and that is all there will ever be. At G = 4 the bar is
+|t| > 3.18; nothing here is close.
+
+### What changed as a result
+
+The live warning is now INFORMATION rather than an alarm. It had been phrased
+as `!! UNDERSTAT IS STALE` since M32 -- before anyone knew whether that
+mattered -- and the honest version says the data is old, not that the
+forecast is wrong.
+
+**R67: an unquantified risk repeated weekly becomes a fact by assertion.**
+The staleness warning was printed on every run for four weeks and quoted in
+every recommendation as a live caveat. It was never evidence; it was a
+reminder that evidence was missing, and it read as the former.
+
+---
+
 ---
 
 # Appendix — script index
@@ -5896,3 +5950,4 @@ three weeks after that.
 | `fpl2/run_managers.py` | Do managers carry an attacking signature? Placebo-controlled (S67) |
 | `fpl2/run_mgr_signal.py` | Does manager identity predict beyond the club? Shuffle-controlled (S68) |
 | `fpl2/run_form_blend.py` | Should form be over-weighted? Dose-response, 8 seasons (S69) |
+| `fpl2/run_us_stale.py` | What does a stale Understat cost? Freeze-and-forecast (S70) |
