@@ -121,11 +121,16 @@ def main():
     # 2026-11-05 and nothing in the run objected.
     st = understat.staleness(panel, SEASON)
     if st.get("stale"):
-        print(f"\n  !! UNDERSTAT IS STALE: panel has GW{st['panel_gw']}, "
-              f"understat only GW{st['us_gw']} (gap {st['gap']}).\n"
-              f"     The us_* features are {st['gap']} gameweek(s) behind the FPL\n"
-              f"     columns. Run `python fpl2/pull_understat.py` to close it.\n",
-              flush=True)
+        # S70 priced this: a frozen Understat scored +5.9 pts/season against a
+        # current one (t 1.67, MDE 10.0) with NO dose-response in staleness --
+        # +0.000, +0.271, -0.125, +0.535, -0.021 by weeks past the freeze. So
+        # this is INFORMATION, not a warning: it says the data is old, not
+        # that the forecast is wrong. It was phrased as an alarm for four
+        # weeks before anyone measured it.
+        print(f"\n  understat is {st['gap']} gameweek(s) behind "
+              f"(panel GW{st['panel_gw']}, understat GW{st['us_gw']}). "
+              f"S70: not\n     detectably costly; `python fpl2/pull_understat.py` "
+              f"closes it when the site returns.\n", flush=True)
     else:
         print(f"      understat current: GW{st['us_gw']} = panel GW{st['panel_gw']}",
               flush=True)
