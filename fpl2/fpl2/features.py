@@ -41,9 +41,93 @@ US_ROLL = ["us_xg", "us_shots", "us_key_passes", "us_xg_chain", "us_xg_buildup"]
 WINDOWS = (3, 5, 10)
 
 
+# M39: how much of a rolling window must actually be THERE.
+#
+# `rolling(w, min_periods=1).mean()` returns the mean of whatever survives in
+# the window, so a feature named `_r10` can be built from a single observation
+# and still be handed to the model as a ten-week mean. The failure that is not
+# obvious: when the recent rows are all NaN, the value keeps MOVING as old
+# observations slide off the back, because the surviving subset is being
+# re-weighted. It changes with no new information.
+#
+# Seen live. Understat went down after GW8 of 2026-27, so GW9-13 carry no
+# us_* rows at all, and between GW11 and GW14 -- across which not one new
+# Understat observation existed -- `us_xg_r10` moved:
+#
+#     Barnes   0.2359 -> 0.2610 -> 0.2953 -> 0.3360   (+42%)
+#     Semenyo  0.0596 -> 0.0609 -> 0.0476 -> 0.0388   (-35%)
+#
+# `min_periods` is then max(1, ceil(window * MIN_COVERAGE)), so a window too
+# empty to mean anything yields NaN and the estimator's imputer handles it as
+# an absent feature rather than a confident wrong one.
+#
+#     0.0   OFF, and the DEFAULT -- min_periods collapses to 1 and every
+#           feature is bit-for-bit what it was before this constant existed
+#     0.34  a `_r3` needs 2 of 3, an `_r10` needs 4 of 10
+#     0.5   half the window
+#     1.0   the window must be complete
+#
+# WHAT COVERAGE ALONE DOES NOT DO, measured on the live panel rather than
+# assumed. At GW14 of 2026-27, MIN_COVERAGE = 0.5 leaves Barnes's drifting
+# `us_xg_r10` at 0.3360 untouched: his window holds exactly 5 real values of
+# 10 and clears the floor. The drift happens BETWEEN 10/10 and 5/10, so the
+# only coverage that abolishes it is 1.0, which demands an observation in
+# every one of the previous ten gameweeks and takes the GW14 understat
+# features to 12.4% present. A coverage floor bounds how degenerate a window
+# may be. It is not the cure for drift. MAX_STALENESS below is.
+MIN_COVERAGE = 0.0
+
+# M39, part two: the RECENCY bound, which is what the drift actually needs.
+#
+# The invariant a lagged feature should hold is that it does not change when
+# no new observation arrives. Coverage cannot express that; age can. A row is
+# masked when the newest observation available to it is more than
+# MAX_STALENESS rows old -- age 1 meaning "the immediately previous gameweek
+# had data".
+#
+#     0   OFF, and the DEFAULT -- no masking, behaviour unchanged
+#     3   roughly one month of football
+#     5   the `_r5` span
+#
+# Barnes at GW14 has his newest us_xg at GW8, age 6: masked at 3 and at 5.
+# At GW11, age 3, he is kept at 3 -- and GW11 is the last reading before the
+# drift begins, which is the behaviour wanted.
+#
+# This also bites OUTSIDE the understat outage, and should: a player eight
+# weeks out injured carries a `points_r3` built from the last match he played,
+# and that feature has been drifting for him all along.
+MAX_STALENESS = 0
+
+
+def _min_periods(window: int, floor: int = 1) -> int:
+    """How many non-NaN values a `window`-wide rolling aggregate requires."""
+    return max(floor, int(np.ceil(window * MIN_COVERAGE)))
+
+
+def _staleness(shifted: pd.Series) -> pd.Series:
+    """
+    Rows since the newest observation available to each row.
+
+    `shifted` is already `.shift(1)`ed, so its row t carries gameweek t-1.
+    Age 1 therefore means the previous gameweek was observed. Rows with no
+    prior observation at all get +inf and are masked by any finite bound.
+    """
+    pos = pd.Series(np.arange(len(shifted), dtype=float), index=shifted.index)
+    last = pos.where(shifted.notna()).ffill()
+    return (pos - last + 1.0).fillna(np.inf)
+
+
+def _mask_stale(r: pd.Series, shifted: pd.Series) -> pd.Series:
+    """NaN out rows whose newest observation is older than MAX_STALENESS."""
+    if not MAX_STALENESS:
+        return r
+    return r.where(_staleness(shifted) <= MAX_STALENESS)
+
+
 def _lagged_roll(g: pd.Series, window: int) -> pd.Series:
     """Mean of the previous `window` values. Row t never sees row t."""
-    return g.shift(1).rolling(window, min_periods=1).mean()
+    sh = g.shift(1)
+    return _mask_stale(sh.rolling(window, min_periods=_min_periods(window)).mean(), sh)
 
 
 def _lagged_expanding(g: pd.Series) -> pd.Series:
@@ -59,7 +143,8 @@ def _lagged_roll_sd(g: pd.Series, window: int) -> pd.Series:
     90,20,0,75,90 carry the same weight at the same n, although the first is
     certainty and the second is a coin flip (O41, S20).
     """
-    return g.shift(1).rolling(window, min_periods=2).std()
+    sh = g.shift(1)
+    return _mask_stale(sh.rolling(window, min_periods=_min_periods(window, 2)).std(), sh)
 
 
 def _history_at_club(s: pd.Series, w: int) -> pd.Series:
