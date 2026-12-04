@@ -5895,6 +5895,222 @@ reminder that evidence was missing, and it read as the former.
 
 ---
 
+## M39 — a rolling window that moves when nothing moves
+
+Found because the user asked for Understat to be triple-checked rather than
+re-reported. The outage itself was already known and already priced (S70);
+what nobody had looked at was what the FEATURES do while it lasts.
+
+`_lagged_roll` was, since the beginning:
+
+```python
+return g.shift(1).rolling(window, min_periods=1).mean()
+```
+
+`min_periods=1` means the window returns the mean of **whatever survives in
+it**. Two consequences, and the second is the one that matters.
+
+1. A feature named `_r10` can be built from a single observation and is handed
+   to the model as a ten-week mean. Thin, but at least static.
+2. **The value keeps CHANGING while no new observation arrives**, because the
+   surviving subset is re-weighted as old rows slide off the back.
+
+Live, 2026-27. Understat died after GW8, so GW9-13 carry no `us_*` rows at
+all. Between GW11 and GW14 not one new Understat observation existed anywhere
+in the world, and `us_xg_r10` did this:
+
+| player | GW11 | GW12 | GW13 | GW14 | |
+|---|---:|---:|---:|---:|---|
+| Barnes | 0.2359 | 0.2610 | 0.2953 | **0.3360** | **+42%** |
+| Haaland | 0.8806 | 0.8986 | 0.9340 | 0.9167 | +4% |
+| Semenyo | 0.0596 | 0.0609 | 0.0476 | **0.0388** | **-35%** |
+
+The model's view of Barnes's xG rate rose 42% on nothing. It is not noise and
+it is not staleness: a stale feature is at least honest about standing still.
+
+### How much of the model this touches
+
+**35 of 119 features are Understat-derived -- 29%.** At the GW14 decide week:
+
+| group | features | non-NaN at GW14 |
+|---|---:|---:|
+| `_r3` | 10 | **0.0%** |
+| `_r5` | 10 | **0.0%** |
+| `_r10` | 10 | 61.7%, computed from GW4-8 only |
+| `_career` | 5 | 87.1% |
+
+Twenty of the thirty-five are absent for every player. The `60.9%` coverage
+figure the live runner prints is a season average over GW1-13 and hides the
+cliff completely: GW1-8 sit at 98-100%, GW9-13 at **exactly zero**.
+
+### What was checked and found NOT to be wrong
+
+`attach` could have zero-filled, which would be far worse than NaN -- a
+confident wrong number instead of an absent one. It does not. The docstring's
+claim holds: Haaland, Barnes, Semenyo and Gakpo all carry `None` for GW9-13.
+Verbruggen reads `us_xg = 0.0` throughout and that is a real goalkeeper zero,
+not a fill. Checked before reporting, because the opposite conclusion was the
+tempting one.
+
+### The first fix did not work, and the measurement is why
+
+`MIN_COVERAGE` requires a fraction of the window to be present:
+`min_periods = max(1, ceil(window * MIN_COVERAGE))`. It reads like the
+obvious answer and it is **the wrong mechanism**. Run against the live panel:
+
+| MIN_COVERAGE | Barnes `us_xg_r10` at GW14 | understat features present |
+|---|---|---:|
+| 0.0 (default) | 0.3360 | 30.1% |
+| 0.34 | 0.3360 | 23.0% |
+| 0.5 | **0.3360 -- untouched** | 19.9% |
+| 1.0 | NaN | **12.4%** |
+
+Barnes's window holds exactly 5 real values of 10 and clears a 0.5 floor. The
+drift happens BETWEEN 10/10 and 5/10, so the only coverage that abolishes it
+demands an observation in every one of the previous ten gameweeks -- which no
+rotated player ever has. A coverage floor bounds how degenerate a window may
+be. It does not bound drift. **This was caught by running the fix against the
+real panel rather than against the synthetic series it was designed on.**
+
+### The second fix, which is the right shape
+
+`MAX_STALENESS` masks a row whose newest available observation is more than N
+gameweeks old -- age 1 meaning the previous gameweek was observed. It
+expresses the invariant directly: a lagged feature must not change when no
+new observation arrived.
+
+| MAX_STALENESS | Barnes GW11-14 | understat present | **non-understat present** |
+|---|---|---:|---:|
+| 0 (default) | 0.2359 -> 0.2610 -> 0.2953 -> 0.3360 | 30.1% | 91.3% |
+| 5 | 0.2359 -> 0.2610 -> 0.2953 -> **NaN** | 12.4% | **91.3%** |
+| 3 | 0.2359 -> **NaN** -> NaN -> NaN | 12.4% | **91.3%** |
+
+It is surgical: the non-Understat features are untouched at every setting,
+because they are not stale. It also bites outside this outage and should -- a
+player eight weeks injured has carried a `points_r3` built from his last match
+all along.
+
+### Both default to OFF, and the live path is verified byte-identical
+
+`MIN_COVERAGE = 0.0` and `MAX_STALENESS = 0` reproduce the previous
+expressions exactly. Verified twice: on the feature frame, and on the live
+GW14 projection re-run end to end -- **2,708 rows, max |delta| 0.000000000000**.
+
+This is M38's rule applied again. Masking swaps a wrong moving number for the
+training MEDIAN, which is what the imputer fills, and **it is not obvious that
+an average player is a better guess than a drifting one**. Switching the
+default without measuring would be the same mistake in the other direction.
+S71 is the measurement; until it reports, the knobs exist and are off.
+
+**R68: a window that re-weights is not the same as a window that is stale.**
+Staleness was measured (S70) and found harmless; the drift inside it was a
+different quantity that nobody had looked at, hiding behind the same word. The
+tell was that the number MOVED -- a frozen source cannot move a feature, so
+when it did, the feature was not reporting what its name said.
+
+**R69: test a data fix against the data, not against the example that
+motivated it.** `MIN_COVERAGE` passed a clean unit test built from a synthetic
+outage series and did nothing at all to the real case it was written for. The
+synthetic series was too short for the window to shed real values, which is
+exactly where the drift lives.
+
+---
+
+## S71 — masking the drift is worth nothing during an outage, and the CONTROL is the finding
+
+`fpl2/run_stale_mask.py`. M39 found that a rolling window re-weights while no
+new observation arrives. This asks the only question that mattered for the
+live run: with the source dead, is masking the drifting feature better than
+letting it drift? It is NOT obvious -- the imputer fills NaN with the training
+MEDIAN, so masking swaps a wrong moving number for an average player, and
+either can be the lesser error.
+
+S70's design reused: freeze Understat at GW20 on the four seasons where it is
+complete, forecast GW21-30, vary only the masking. Metric 1, path-free,
+paired on (squad, gameweek), season-clustered on G-1 df.
+
+| arm | per season | se | t | p | MDE | seasons |
+|---|---:|---:|---:|---:|---:|---:|
+| fresh | reference | | | | | |
+| **fresh_m3** | **+17.6** | 5.0 | **3.55** | 0.038 | 13.9 | **4/4** |
+| frozen | +5.9 | 3.6 | 1.67 | 0.194 | 10.0 | 3/4 |
+| frozen_m3 | +6.4 | 6.9 | 0.94 | 0.419 | 19.2 | 3/4 |
+| frozen_m5 | -4.0 | 5.3 | -0.76 | 0.505 | 15.0 | 2/4 |
+| none | -46.5 | 43.6 | -1.06 | 0.365 | 122.2 | 2/4 |
+
+### The question asked: REFUTED
+
+| contrast | pts/season | t | MDE | |
+|---|---:|---:|---:|---|
+| frozen_m3 - frozen | +0.5 | 0.05 | 27.0 | not resolvable |
+| frozen_m5 - frozen | -10.0 | -1.50 | 18.7 | not resolvable |
+
+Masking a drifting feature **during an outage buys nothing measurable**. So
+`MAX_STALENESS` and `MIN_COVERAGE` stay at their OFF defaults for the live
+path, which is the decision this was run to make. M39's mechanism is real and
+its live cost is not resolvable -- the EIGHTH instance of the R31 pattern.
+
+### The control arm was not supposed to be the result
+
+`fresh_m3` exists only to make the difference-in-differences readable:
+`MAX_STALENESS` masks every stale feature, not just the understat ones, so
+`(frozen_m3 - frozen)` alone would credit staleness-masking with whatever
+ordinary-absence masking does. The control came back at **+17.6 pts/season,
+t 3.55, 4/4 seasons** (+17.1, +3.8, +26.0, +23.4) -- clearing both the MDE
+rule and the G=4 bar of |t| > 3.18.
+
+Masking stale features **when Understat is perfectly current** appears to be
+worth real points. The mechanism is visible: with fresh data,
+`MAX_STALENESS = 3` bites on about **6.9% of rows where the player actually
+played** -- men returning from four or more weeks out, whose form features had
+been carrying pre-absence numbers and drifting the entire time they were
+gone. Roughly twenty players a week, re-ranked.
+
+The difference-in-differences says the same thing from the other side:
+
+    (frozen_m3 - frozen) - (fresh_m3 - fresh) = -17.1, t -2.86, MDE 16.7
+
+the benefit of masking is +17.6 with the source alive and ~0 with it frozen.
+
+### Why this is logged as OPEN and nothing has been switched on
+
+1. **It was not pre-registered.** The arm was a control; the signal appeared
+   IN the control. That is the forking path this project has rules about.
+2. **One dose, no dose-response.** F10, M28 and S69 each established here
+   that the dose curve is the finding and a single arm is not. `fresh_m5`
+   was never run.
+3. **+17.6 is an extrapolation.** Measured on GW21-30 -- the window the
+   freeze design dictated -- then multiplied by 38. Early season carries far
+   more short-history and never-played rows, so uniformity across a season is
+   assumed, not shown.
+4. **G = 4 for an inherited reason.** The holdouts came from S70, which needed
+   seasons with Understat. This effect is mostly about NON-understat
+   features and could run on eight seasons at roughly double the power.
+5. **No shuffle control**, and p = 0.038 on 3 df is fragile. Drop 2023-24
+   (+3.8) and the picture changes; keep it and it still wins 4/4.
+
+**O62: is masking stale features worth ~+17.6 pts/season in ordinary
+operation?** The test that would settle it: dose-response over
+`MAX_STALENESS` in {0, 2, 3, 5, 8, 12}, eight seasons, measured across the
+whole season rather than GW21-30, with a shuffle control on the staleness
+key. If it survives, it is worth more than anything else currently open.
+
+### A reporting inconsistency worth naming
+
+The script prints `RESOLVABLE` for the DiD at t -2.86. The house MDE rule
+(|mean| > 2.8 * SE) is equivalent to |t| > 2.8, which is **weaker** than the
+G=4 bar of 3.18. The two criteria disagree in exactly that band and the label
+flatters the result. Both are quoted above so the disagreement is visible
+rather than resolved by whichever is convenient.
+
+**R70: a result found in a control arm is a hypothesis, not a finding.** The
+control was designed to be subtracted, not interpreted; it had no
+pre-registered prediction, no dose curve and no placebo. Everything that makes
+an arm trustworthy here was built for the arms being TESTED. Promote it to its
+own experiment or do not act on it.
+
+---
+
 ---
 
 # Appendix — script index
@@ -5951,3 +6167,4 @@ reminder that evidence was missing, and it read as the former.
 | `fpl2/run_mgr_signal.py` | Does manager identity predict beyond the club? Shuffle-controlled (S68) |
 | `fpl2/run_form_blend.py` | Should form be over-weighted? Dose-response, 8 seasons (S69) |
 | `fpl2/run_us_stale.py` | What does a stale Understat cost? Freeze-and-forecast (S70) |
+| `fpl2/run_stale_mask.py` | Is masking a drifting feature better than letting it drift? (S71/M39) |
