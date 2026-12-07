@@ -6111,6 +6111,104 @@ own experiment or do not act on it.
 
 ---
 
+## S72 — the XI split IS a decision, and the complaint that prompted it was wrong
+
+`fpl2/run_xi_signal.py`. Choosing ELEVEN FROM FIFTEEN happens every week and
+had never been measured. Chip timing has S25, transfers S17, captaincy F18,
+the opening squad S57; this one was simply assumed. It was put on the table
+because over GW9-14 of 2026-27 the hindsight-perfect XI beat the chosen one
+by 50 points and the bench scored double figures in five weeks of six.
+
+Metric 1, path-free: every arm selects from the SAME fifteen, so only the
+ordering differs, and all are scored on realised points rather than on the
+signal that picked them. Eight seasons, G=8, bar |t| > 2.36.
+
+| arm | per gw | vs xp/season | se | t | p | MDE | seasons |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| **xp** | **58.707** | reference | | | | | |
+| price | 56.859 | -70.2 | 7.9 | -8.84 | 0.0000 | 22.3 | 0/8 |
+| form3 | 56.681 | -77.0 | 22.2 | -3.47 | 0.0103 | 62.1 | 1/8 |
+| minutes3 | 54.373 | -164.7 | 7.0 | -23.51 | 0.0000 | 19.6 | 0/8 |
+| shuffle | 54.131 | -173.9 | 23.1 | -7.52 | 0.0001 | 64.8 | 0/8 |
+| *hindsight* | *72.906* | *+539.6* | *11.5* | *46.75* | *0.0000* | *32.3* | *8/8* |
+
+**The entry condition passes emphatically.** xp - shuffle = **+173.9
+pts/season, t 7.52, 8/8 seasons**, against five independent random draws
+whose means spread by only 0.259 pts/gw -- so it is not one lucky null.
+
+### The pre-registered prediction was wrong, and that is the useful part
+
+The docstring, written before the run, called `minutes3` "the genuinely open
+one": inside a squad of fifteen the manager already chose, most of the
+remaining variance might be WHO STARTS rather than who is good. It is not
+close.
+
+    minutes3 - shuffle:  +9.2 pts/season, t 0.42, MDE 61.1  -- NOT RESOLVABLE
+
+**Picking whoever has been playing is statistically indistinguishable from
+picking at random.** The forecast is doing work no cheap proxy replicates,
+and it beats price, form and minutes with every contrast resolvable.
+
+### The observation that prompted this does not survive a baseline
+
+The complaint was "hindsight beat us by 50 points over six weeks". Across
+eight seasons the hindsight gap is **14.20 pts/gameweek**, and it is
+strikingly stable -- 494, 508, 512, 539, 549, 555, 578, 582 per season. Six
+gameweeks of it is **85 points**.
+
+**GW9-14 came in at 50. The XI selection was BETTER than the eight-season
+average, not worse.** The number that looked alarming was below par for a
+ceiling nobody had ever measured.
+
+This is the same error the noise-floor work exists to prevent, committed on a
+quantity the floor does not cover: 112-125 points is the floor for a SEASON
+TOTAL, and it says nothing about how far a weekly XI sits below hindsight.
+A new quantity needs its own baseline; borrowing a neighbouring one is not a
+baseline.
+
+### What the 713-point span is not
+
+random 54.131 -> xp 58.707 -> perfect 72.906 per gameweek. xp captures
+**24.4%** of that span and the span is 713 pts/season. **This is not a prize
+sitting on the table.** Hindsight is unplayable by construction, and most of
+the remaining 539 is variance nobody forecasts -- who happens to score on a
+given Saturday. The honest reading is that the span bounds the question, not
+that three quarters of it is recoverable.
+
+### Three limits, the first material
+
+1. **The captain is bundled in.** `xi_value` counts the armband twice and
+   `pick_captain` runs on the same signal, so every contrast is XI PLUS
+   CAPTAIN and the doubled pick carries disproportionate weight. +173.9 is
+   not a pure XI-selection number. Separating them needs a re-run with
+   `captain_score` pinned to xp across all arms.
+2. **Bench ORDER is unmeasured.** `fixed_squad_score` does not model
+   autosubs, so a non-playing starter scores 0 in every arm alike. The
+   between-arm comparison stays fair and the absolute level is understated
+   for all of them, but the ordering of the four benched players is invisible
+   to this instrument. Half the original question is unanswered.
+3. The squads are `neutral_squads` synthetics, so this is about the RULE in
+   general and not about any particular fifteen.
+
+**O63: decompose XI selection from the armband, and build an autosub model.**
+Until the first is done the size of the XI effect is known only in combination
+with the captain; until the second, bench order cannot be tested at all.
+
+**R71: baseline the ceiling before reading a gap as a problem.** "Hindsight
+beat us by 50" is not a finding, it is a number without a comparison, and it
+pointed the opposite way once it had one. Every gap-to-perfect needs its own
+measured distribution before it means anything -- and the instinct that a
+large gap indicates a defect is exactly backwards when the gap is mostly
+irreducible variance.
+
+**R72: a wrong pre-registered prediction is worth more than a right one.**
+`minutes3` was expected to be competitive and came back at the null. Because
+the prediction was written into the script before the run, the refutation is
+evidence about the model rather than a story told afterwards about why the
+number came out as it did.
+
+---
+
 ---
 
 # Appendix — script index
@@ -6168,3 +6266,4 @@ own experiment or do not act on it.
 | `fpl2/run_form_blend.py` | Should form be over-weighted? Dose-response, 8 seasons (S69) |
 | `fpl2/run_us_stale.py` | What does a stale Understat cost? Freeze-and-forecast (S70) |
 | `fpl2/run_stale_mask.py` | Is masking a drifting feature better than letting it drift? (S71/M39) |
+| `fpl2/run_xi_signal.py` | Does the XI/bench split carry signal? Shuffle-controlled, 8 seasons (S72) |
