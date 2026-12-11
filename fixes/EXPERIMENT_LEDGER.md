@@ -6494,6 +6494,13 @@ Moyes, Postecoglou -- as midfielders:
 
 312 panel rows, one season, all MID.
 
+> **SCOPE CORRECTED 2026-12-11 by O66.** "One season" is true of the ROWS and
+> FALSE of the EFFECT. Walk-forward TRAINS on prior seasons, so a holdout on
+> 2025-26 trains on 2024-25 and inherits the contamination. The live 2026-27
+> model does too. The damage travels through TRAINING, not selection -- see
+> O66 for the control that showed 2024-25 itself unchanged while 2025-26 and
+> 2026-27 moved.
+
 **Why it broke exactly the XI measurements.** `neutral_squads` optimises prior
 points per unit cost, so a free asset scoring six a week is the most
 attractive thing that can exist -- it bought managers into nearly every
@@ -6647,6 +6654,102 @@ forward.
 
 S13, F20, F21 and O31 -- the four other results 2024-25 "broke" -- have not
 been re-checked against the corrected panel. **O66.**
+
+---
+
+## O66 — the other four results 2024-25 "broke": one was M40, in a different season
+
+M40 closed S73. The ledger said 2024-25 also broke **S13, F20, F21 and O31**,
+and the obvious guess was that one bug explained all five. It does not.
+
+**The control.** `_POS_MAP` reverted to `"AM": "MID"`, everything else held,
+`data.py` restored afterwards and verified by checksum AND `git status`.
+
+| result | verdict | attributable to M40? |
+|---|---|---|
+| S13 | **sound** | no |
+| F20 | **recorded verdict confirmed** | **YES -- via 2025-26** |
+| F21 | 2024-25 recovered | **no** -- F22's chip-starvation fix |
+| O31 | **premise dead** | no |
+
+### The mechanism is TRAINING, not selection
+
+| F20, K=4 | 2023-24 | 2024-25 | 2025-26 | 2026-27 |
+|---|---:|---:|---:|---:|
+| with the bug | 2040 | 1969 | **1900** | **603** |
+| with the fix | 2040 | 1969 | **1863** | **663** |
+
+**2024-25 itself is byte-identical both ways**, in F20 and F21 alike. The
+season that moves is the one AFTER it. Managers never entered a squad here:
+the simulator picks on **xp**, which is ~0 for a player with no minutes.
+`neutral_squads` picks on **realised points per cost**, which is why Metric 1
+(S73/S74/S75) was destroyed and the simulator was not. The damage reached
+2025-26 and the LIVE 2026-27 by poisoning the training data.
+
+### F20: the bug was a live trap
+
+| gate | with the bug | with the fix |
+|---|---|---|
+| K=2 | 3/3 +67 **PASS** | 2/3 +57 FAIL |
+| K=4 | 3/3 +47 **PASS** | 2/3 +34 FAIL |
+| K=8 | 3/3 +45 **PASS** | 2/3 +22 FAIL |
+
+F20's recorded verdict is "fails its declared 3/3 gate at 2/3, shipped OFF".
+The FIXED code reproduces that exactly. **Anyone re-running F20 on the buggy
+code would have seen 3/3 PASS and shipped a fix that does not work.** The
+contamination manufactured a passing gate in the one season that decides it.
+
+### F21 and O31: not M40
+
+F21's 2024-25 is **+258 in BOTH arms**. The recorded -156 was F22/O32's
+chip-starvation bug (one chip per gameweek in fixed priority order, so
+2024-25 played 6 of 8), already fixed. On current code all eight chips play
+and 2024-25 is the BEST chip season, not the worst. O31 asked "why does
+2024-25 lose under every chip policy?" -- it now loses under none (A +178,
+B +35, C +101, D +156, secretary +258). **O31's premise is gone and its
+untested hypothesis -- "do not wildcard a squad that is already
+outperforming" -- never needed testing.** M40 did move F21's 2025-26, -1 to
++118, by the same training route.
+
+### S13: sound, and argued rather than measured
+
+S13 rests on a season-total ordering (Salah 344, second 236) and on how often
+each model captains him (GBDT 15/38). Managers exist for 16 gameweeks so they
+never enter a full-season top twelve, and the model forecasts ~0 for them so
+it would never captain one. **Stated as reasoning, not as a re-run.**
+
+### Two failures of my own, recorded because they cost an hour
+
+**The first A/B was void.** I swapped `fpl2_panel_us.pkl` and got identical
+results, and briefly read that as "no effect". `run_minutes_fix.py` and
+`run_chip_policy.py` never open that file -- they build the panel from
+`data.load_raw()` every run. Both arms ran the FIXED code and identical output
+was guaranteed by the design. One `grep` for what the scripts load would have
+caught it beforehand; I ran it afterwards.
+
+**A wait-loop that could not terminate.** `until ... ! pgrep -f plan_gw.py`
+matches the waiting shell itself, whose command line contains the string. It
+span 72 minutes after the planner had finished in two.
+
+**R81: a negative control must revert the FIX, not the artefact the fix
+produced.** M40 lives in `data.py`; the panel is downstream of it. Swapping
+the downstream artefact tests nothing when the code rebuilds it.
+
+**R82: "one bug explains all N" is a hypothesis, not a simplification.** Five
+results broke in 2024-25. One was M40 in 2024-25, one was M40 in 2025-26, two
+were a different bug already fixed, one was never broken. The tidy story was
+wrong in every particular except the count.
+
+**R83: a defect in season S contaminates every holdout AFTER S.** Walk-forward
+trains on the past, so bad rows propagate forward indefinitely. The blast
+radius of a data defect is never the season it sits in.
+
+### GW15 re-planned on the corrected model
+
+Unchanged: **Muharemović -> Thiaw** (+2.11 over GW15-18), **Haaland captain**
+(5.52), vice Barnes (4.44), XI 47.08 xp. All 15 verified available against the
+API (`status == "a"`), not the planner's own column. The contamination did not
+change this week's decision.
 
 ---
 
