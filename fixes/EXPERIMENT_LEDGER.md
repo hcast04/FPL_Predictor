@@ -6325,7 +6325,9 @@ present read as the question being answered.
 > Manager) was mapped to `"MID"`, putting 20 football managers in the midfield
 > pool. **S74 below is dead in full** -- both its arms ran on squads stuffed
 > with managers, so neither "Salah refuted for the XI" nor "Salah halves the
-> armband" survives. **S75's 2024-25 column is dead** and is re-measured in
+> armband" survives; it is re-run as **S74b**, where the XI question turns out
+> to be moot and the armband effect is Salah almost entirely (+179.8 -> +80.9,
+> not the +126.1 -> +67.1 recorded here). **S75's 2024-25 column is dead** and is re-measured in
 > M40. What survives unchanged: S75's finding that the free-formation shuffle
 > arm is an unfair control, and `f343_xp - free_xp = -29.6, 0/8`. Read the rest
 > of this entry as the investigation that FOUND M40, not as results.
@@ -6588,6 +6590,66 @@ quietly truncates it.
 
 ---
 
+## S74b — S74 re-run on the corrected panel: the XI question is moot, the armband holds
+
+`fpl2/run_2425.py`, unchanged, re-run after M40. S74's original question --
+"does removing Salah restore XI selection in 2024-25?" -- **no longer has an
+object**. There is no inversion left to explain.
+
+| 2024-25 | XI effect | vs base | armband | vs base |
+|---|---:|---:|---:|---:|
+| base | **+162.8** | -- | **+179.8** | -- |
+| -Salah | +134.4 | -28.4 | **+80.9** | **-98.9** |
+| -second (control) | +165.2 | +2.4 | +160.5 | -19.3 |
+
+| 2023-24 (control season) | XI effect | vs base | armband | vs base |
+|---|---:|---:|---:|---:|
+| base | +165.5 | -- | +72.7 | -- |
+| -top | +165.6 | +0.1 | +71.0 | -1.6 |
+| -second | +162.7 | -2.8 | +84.8 | +12.1 |
+
+**2024-25 XI +162.8 vs 2023-24 XI +165.5.** The two seasons are
+indistinguishable. Everything S73 recorded as a 2024-25 XI anomaly, and the
+three hypotheses S74/S75 killed to explain it, were the `"AM": "MID"` line.
+
+**The armband outlier is real and it is Salah.** 2024-25's armband effect is
++179.8 against 2023-24's +72.7, two and a half times. Removing Salah takes it
+to **+80.9, landing on 2023-24's +72.7**. He does not explain half the excess
+as the corrupted run said -- he explains essentially all of it.
+
+Controls hold: removing the SECOND scorer moves it -19.3, and in a normal
+season removing the TOP scorer moves it -1.6.
+
+**Two caveats, stated because the corrupted version of this entry was read
+more confidently than it deserved.** The -19.3 control move is comparable to
+the +/-13 seed noise on per-season figures, so the control is "roughly
+nothing" rather than cleanly zero; -98.9 is far outside it. And this rests on
+ONE season against ONE control season, not on eight.
+
+### What the corrupted S74 got right and wrong
+
+| claim | corrupted | corrected |
+|---|---|---|
+| Salah refutes the XI anomaly | "refuted, moved -9.7 the wrong way" | **moot -- no anomaly exists** |
+| Salah explains the armband | "roughly half, +126.1 -> +67.1" | **essentially all, +179.8 -> +80.9** |
+
+The qualitative armband conclusion survived a defect that corrupted both arms
+of the experiment. That is luck, not robustness: the managers inflated the
+squads both arms drew from, and the contrast happened to survive it.
+
+**R80: when a defect invalidates an experiment, re-run it before trusting the
+half that still looks right.** The armband conclusion was correct and its
+magnitude was wrong by a factor of nearly two. Reporting "S74's armband
+finding survives M40" without the re-run would have carried the wrong number
+forward.
+
+### Still unverified after M40
+
+S13, F20, F21 and O31 -- the four other results 2024-25 "broke" -- have not
+been re-checked against the corrected panel. **O66.**
+
+---
+
 ---
 
 # Appendix — script index
@@ -6647,5 +6709,5 @@ quietly truncates it.
 | `fpl2/run_stale_mask.py` | Is masking a drifting feature better than letting it drift? (S71/M39) |
 | `fpl2/run_xi_signal.py` | Does the XI/bench split carry signal? Shuffle-controlled, 8 seasons (S72) |
 | `fpl2/run_xi_decomp.py` | How much of S72 was the XI and how much the armband? (S73, O63) |
-| `fpl2/run_2425.py` | Does removing Salah restore XI selection in 2024-25? (S74) |
+| `fpl2/run_2425.py` | Does removing Salah restore XI selection in 2024-25? (S74, S74b) |
 | `fpl2/run_formation.py` | Formation vs selection: what actually breaks 2024-25 (S75, M40) |
