@@ -7279,6 +7279,92 @@ stability is not evidence that the underlying measurement is stable.
 
 ---
 
+## O72 — G4, G8 and G9 cannot be re-run, and one of them was poisoning a cache
+
+The next tranche after O71. None of the three could be completed, for reasons
+worth separating.
+
+### First: a correction to O69 and O70
+
+`run_g4.py`'s MECHANISM 2 label reads `legacy: a90max 0.289, xp max 5.04`.
+**Those are the LEGACY MODEL's values -- a comparison reference, which is what
+"legacy:" means.** They were never a baseline this script was meant to
+reproduce. G4's declared gate is that predicted assists/90 max falls to
+**~0.44** (sustained xA ceiling 0.315 x the 1.39 conversion factor) and that
+xP max drops materially from ~11.
+
+O69 called this "does not reproduce its own docstring" and O70 ran a whole
+two-arm experiment trying to recover 0.289. **The target was always ~0.44**,
+and the measured 0.473-0.489 sits just above it; xp max 8.50-10.02 is down
+from ~11 as required. O70 also OVERWROTE the legacy reference in the
+docstring, destroying real information. It is restored, with the two kinds of
+number now separated explicitly.
+
+What survives of O70 is untouched: Mechanism 1 is feature-independent (AUC
+identical to six decimals across recipes), its gap IS data-level, and the
+pre-engine figures are unreproducible because no Python was committed before
+2026-10-23. Only the Mechanism 2 framing was wrong.
+
+### G9 was silently poisoning a shared cache
+
+`understat_frame` ended:
+
+```python
+out = pd.concat(frames, ignore_index=True) if frames else pd.DataFrame()
+out.to_pickle(UNDERSTAT_CACHE)          # writes the EMPTY frame
+```
+
+understat.com has served one holding page since 2026-11-05 (S70), so every
+season fails, `frames` is empty, and a **(0, 0) DataFrame is written to a
+cache five scripts consume**. The next run takes the `exists()` branch and
+returns that empty frame forever. Observed today: 321 bytes, shape (0, 0).
+
+**This defeats O69's `C.require`, which checks EXISTENCE, not validity.** An
+absent artefact raises a useful error naming its producer; an empty one sails
+straight through the guard to every consumer. The file was deleted, the
+producer now refuses to write nothing and says why, and `require`'s docstring
+states the limit. Verified by running it: clean `RuntimeError`, no cache
+written.
+
+### The three gates
+
+| gate | status |
+|---|---|
+| **G4** | criterion 1 measurable and roughly met (a90max 0.473-0.489 vs ~0.44; xp max 8.50-10.02, down from ~11). **Criterion 2 BLOCKED** -- the component gate needs captain-added points, whose chain runs `run_captain_floor.py` -> `fpl2_ext_understat.pkl` -> `run_g9.py` -> understat.com. **Still unresolved, as it has been since 2026-10-20 -- no verdict is issued here.** |
+| **G8** | **BLOCKED.** Crashes on the dead source; needs big-5 priors. |
+| **G9** | **BLOCKED.** Same, and it was the one poisoning the cache. |
+
+**No verdict is issued for G4.** Its gate language is "roughly" and
+"materially"; resolving it post hoc on one of three criteria would be exactly
+the gate-tuning this ledger forbids. The honest statement is that criterion 1
+is met and criterion 2 cannot currently be measured.
+
+### Why this matters more than a temporary outage
+
+**S70 already proved a FROZEN Understat costs essentially nothing**
+(+5.9 pts/season, t 1.67, against MDE 10.0). Had the pre-outage cache
+survived, all three gates would run today on stale priors at no measurable
+cost.
+
+**It did not survive: it lived in /tmp, and /tmp cleared it (O68).** The
+local `data/raw_extra/understat_*.pkl` files cannot substitute -- they are
+**Premier League only** (`league_id` 1), and these gates need the OTHER big-5
+leagues, which is the whole point of an arrival prior.
+
+So O68's lost artefacts were not an inconvenience. **They removed the
+project's only buffer against an outage it had already measured as harmless.**
+
+**R95: `exists()` is not a validity check, and an empty artefact is worse
+than a missing one.** Missing fails loudly at the first consumer; empty
+propagates silently to all of them. Validity belongs to the producer --
+refuse to write nothing.
+
+**R96: a measured-harmless dependency is only harmless while its cache
+lives.** S70 said the outage cost nothing. That was true, and it stopped
+being true the moment /tmp was cleared, with no alert in between.
+
+---
+
 ---
 
 # Appendix — script index

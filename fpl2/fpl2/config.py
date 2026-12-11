@@ -42,6 +42,12 @@ def require(path, produced_by: str):
     nothing documents (O68): `run_captain_squad.py` needs a forecast pickle
     that only `run_captain_floor.py` writes, and the bare FileNotFoundError
     you get without this says nothing about which script to run.
+
+    LIMIT (O72): this checks PRESENCE, not validity. A present-but-empty
+    artefact passes straight through -- `run_g9.py` once wrote a (0, 0)
+    priors frame during an understat outage and five consumers would have
+    read it as real. Validity is the PRODUCER's job: refuse to write
+    nothing, rather than hoping the consumer notices.
     """
     p = Path(path)
     if not p.exists():
