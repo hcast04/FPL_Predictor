@@ -6209,6 +6209,115 @@ number came out as it did.
 
 ---
 
+## S73 — XI or armband? Both, and the ordering is not resolvable
+
+`fpl2/run_xi_decomp.py`, closing the first half of O63. S72 found the shipped
+signal worth +173.9 pts/season against a random legal XI. That number could
+not be read as an XI result: `xi_value` counts the captain TWICE and picked
+him with the same signal, so every arm differed in both decisions at once.
+
+**`measure.fixed_squad_score` now takes `captain_score`.** `optimise.xi_value`
+has accepted that argument since the captain work and its docstring says
+exactly why -- "allows a captain rule to be tested without also perturbing
+squad and XI selection" -- but it was never plumbed through to the Metric 1
+scorer. So **every Metric 1 result on this project has measured XI AND
+ARMBAND together**: S64, S65, S66, S69, S70, S71, S72. None is invalidated,
+because both sides of each contrast were affected equally, but none of them
+can say which decision did the work.
+
+Three measurements, same arms, same squads:
+
+    combined   selection AND armband on the arm   -- reproduces S72 exactly
+    xi_only    selection on the arm, armband PINNED to xp
+    cap_only   selection PINNED to xp, armband on the arm
+
+| arm | combined | t | xi_only | t | cap_only | t | sum | interaction |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| price | -70.2 | -8.84 | -52.9 | -7.68 | -14.3 | -3.06 | -67.2 | -3.1 |
+| form3 | -77.0 | -3.47 | -37.0 | -1.87 | -36.0 | -6.72 | -72.9 | -4.1 |
+| minutes3 | -164.7 | -23.51 | -63.5 | -6.39 | -92.6 | -8.35 | -156.1 | -8.6 |
+| shuffle | -173.9 | -7.52 | -94.0 | -3.51 | -74.4 | -7.43 | -168.4 | -5.5 |
+
+S72's headline splits as **XI +94.0** (t 3.51, 7/8, MDE 75.0) and **armband
++74.4** (t 7.43, 8/8, MDE 28.1), with an interaction of +5.5 -- about 3%, so
+the two decisions are near-additive. The combined column reproduces S72
+exactly, which is the check that the new plumbing changed nothing it should
+not have.
+
+### The pre-registered prediction was wrong again
+
+The docstring said, before the run, that the armband would carry more: one
+pick counted twice out of twelve scoring slots, and the spread between best
+and worst captain is far wider than between the 11th and 12th best player.
+The point estimates say the reverse -- **XI 54%, armband 43%**.
+
+### But "XI matters more" does not survive being tested
+
+    (XI effect) - (armband effect) = +19.6 pts/season, t 0.56, MDE 97.4
+                                     -- NOT RESOLVABLE
+
+**The two are indistinguishable.** And the ordering of PRECISION runs
+opposite to the ordering of SIZE: the armband effect is the smaller number
+but measured far more tightly (MDE 28.1 against 75.0, 8/8 against 7/8),
+because XI choice is noisier week to week. Reading either ranking as the
+answer gives a different winner, which is how it is known that neither
+reading is sound.
+
+The defensible statement: **both decisions are real and roughly comparable;
+which is larger cannot be determined from eight seasons.**
+
+### 2024-25 inverts XI selection, and only XI selection
+
+| season | XI effect | armband effect |
+|---|---:|---:|
+| 2018-19 | +131.0 | +36.9 |
+| 2019-20 | +108.8 | +46.6 |
+| 2020-21 | +97.2 | +81.7 |
+| 2021-22 | +79.0 | +84.1 |
+| 2022-23 | +170.9 | +86.7 |
+| 2023-24 | +146.4 | +65.1 |
+| **2024-25** | **-78.3** | **+128.7** |
+| 2025-26 | +99.1 | +65.9 |
+
+A random XI with a sensible captain **beat** the model's XI by 78 points in
+2024-25 -- the only season of eight where XI selection loses, and the whole
+reason the XI t is 3.51 while the armband's is 7.43. Its armband effect is
+simultaneously the largest of the eight. **The same season has now broken
+S13, F20, F21, O31 and this**, and nothing here explains why.
+
+### An incidental finding worth keeping
+
+`price_cap_only` is only **-14.3** against **-52.9** for its XI. Picking by
+price gives a good armband almost for free -- expensive players are sensible
+captains even when the ordering is otherwise poor -- which is why `price` is
+the strongest of the heuristic arms on the combined metric.
+
+### The test that could not fail
+
+The first version of the armband unit test built its alternative captain
+signal as `reversed(xp)`, which happened to leave the armband on the same
+player, so it passed whether or not the passthrough was wired. Replaced with
+a signal spiked on a named XI member chosen at test time. Negative control:
+5 of 7 fail against the unplumbed `measure.py`.
+
+**O63 remains open on its second half: bench ORDER.** `fixed_squad_score`
+does not model autosubs, so a non-playing starter scores 0 in every arm
+alike. Nothing here can test the ordering of the four benched players, and
+nothing will until there is an autosub simulator.
+
+**R73: comparing two effects means testing their difference, not comparing
+their separate verdicts.** XI had the bigger point estimate, the armband had
+the bigger t, and each reading named a different winner while the difference
+itself was null at MDE 97.4. Two significant effects are not thereby ranked.
+
+**R74: a parameter that exists and is never passed is a measurement nobody
+made.** `captain_score` sat in `xi_value` for months with a docstring
+explaining its purpose, and every Metric 1 result in the meantime quietly
+conflated the two decisions it was built to separate. The capability being
+present read as the question being answered.
+
+---
+
 ---
 
 # Appendix — script index
@@ -6267,3 +6376,4 @@ number came out as it did.
 | `fpl2/run_us_stale.py` | What does a stale Understat cost? Freeze-and-forecast (S70) |
 | `fpl2/run_stale_mask.py` | Is masking a drifting feature better than letting it drift? (S71/M39) |
 | `fpl2/run_xi_signal.py` | Does the XI/bench split carry signal? Shuffle-controlled, 8 seasons (S72) |
+| `fpl2/run_xi_decomp.py` | How much of S72 was the XI and how much the armband? (S73, O63) |
