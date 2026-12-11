@@ -43,8 +43,7 @@ def upside_features(panel):
 def main():
     t0 = time.time()
     fc = pickle.load(open("/tmp/fpl2_captain_forecasts.pkl", "rb"))
-    raw = pd.concat([data.load_raw(), pd.read_pickle("/tmp/fpl2_live2627.pkl")],
-                    ignore_index=True)
+    raw = data.load_raw_live()   # O67: was /tmp, which /tmp clears on reboot
     up = upside_features(data.build_panel(raw))
 
     weeks = []

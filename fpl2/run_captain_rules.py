@@ -68,8 +68,7 @@ def calibration_curve(fc, season, bins=12):
 def main():
     t0 = time.time()
     fc = pickle.load(open(FC, "rb"))
-    raw = pd.concat([data.load_raw(), pd.read_pickle("/tmp/fpl2_live2627.pkl")],
-                    ignore_index=True)
+    raw = data.load_raw_live()   # O67: was /tmp, which /tmp clears on reboot
     panel = data.build_panel(raw)
     up = upside_features(panel)
     print(f"[{time.time()-t0:4.0f}s] setup done", flush=True)

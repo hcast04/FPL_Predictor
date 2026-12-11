@@ -67,8 +67,7 @@ def build_ext(base_ext, panel, arm, rng):
 
 def main():
     t0 = time.time()
-    raw = pd.concat([data.load_raw(), pd.read_pickle("/tmp/fpl2_live2627.pkl")],
-                    ignore_index=True)
+    raw = data.load_raw_live()   # O67: was /tmp, which /tmp clears on reboot
     panel = data.build_panel(raw); tf = team.team_fixtures(raw)
     base_ext = pd.read_pickle("/tmp/fpl2_ext_understat.pkl")
     feats, names = features.build(panel, tf)
