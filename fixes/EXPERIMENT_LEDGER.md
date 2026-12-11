@@ -47,7 +47,7 @@ a confidently stated wrong answer.
 | R12 | **`web_name` is not a key.** | "Palmer" is both Cole Palmer (CHE, MID, £9.7m) and an Ipswich goalkeeper. Join on `player_code` / `id`. |
 | R13 | **Never judge an expectation by MAE when the outcome is bimodal.** | Minutes are ~0 or ~90. A naive trailing mean predicts 88.5 against an actual of 79.1 — badly biased — yet beats a well-calibrated model (78.3) on MAE, because MAE rewards predicting the mode, not the expectation. Judge calibration within buckets, and the downstream decision metric. Measured 2026-10-20, `fpl2/minutes.py`. |
 | R14 | **A suspiciously perfect result is a bug, not a triumph.** | Held-out rate calibration came back at a ratio of exactly 1.000 for five quantities across three seasons. Cause: the evaluation frame recreated columns with the same names as the predictions, so actuals were being compared against actuals. Predictions are now `pred_`-prefixed so the collision cannot recur. Measured 2026-10-20, `fpl2/rates.py`. |
-| R15 | **A rule that changed mid-history cannot be learned from before it existed.** | The defensive-contribution bonus began in 2024-25/2025-26. A classifier trained on earlier seasons learns "never happens" and predicts zero. Restrict training to the period the rule was live, and check for this whenever FPL changes scoring. |
+| R15 | **A rule that changed mid-history cannot be learned from before it existed.** | **CORRECTED 2026-12-11 (S75): the bonus begins in 2025-26, not "2024-25/2025-26". The panel carries ZERO defensive-contribution rows before 2025-26 and 100% from it. The loose date made the rule a plausible cause of 2024-25's anomaly and it cannot be one -- it postdates the season.** The defensive-contribution bonus began in 2025-26. A classifier trained on earlier seasons learns "never happens" and predicts zero. Restrict training to the period the rule was live, and check for this whenever FPL changes scoring. |
 | R16 | **Overall rank correlation is a near-useless model-selection metric here.** | Two signals tied on spearman (0.704 vs 0.701) differed by 347 points a season, because 29k rows are dominated by players scoring ~0 while selection only touches the top. The discriminating metric is **mean realised points of the top-k**: at k=20 the same two signals differ by 0.583 per player. Measured 2026-10-20, gate G1. |---
 | R17 | **Per-player OVER-prediction does not persist across seasons; do not build corrections on it.** | 528 players, honest out-of-sample ratios: cross-season correlation 0.132 (1.7% of variance), and flat to three decimals across the three most over-predicted quartiles (0.9421 / 0.9504 / 0.9446). Only the under-predicted tail carries signal. A player the model over-rated last season is no more likely to be over-rated again. Measured 2026-10-20, gate G2. |
 | R18 | **A feature whose MEANING depends on context needs that context as a feature too.** | `season_appearances_so_far` is 0 for everyone at gameweek 1, but mid-season 0 means "never selected". With no `gameweek` feature the model could not distinguish them, averaged the two populations, and under-predicted cold-start appearances by 18% (p_appear 0.353 vs actual 0.433; expected minutes 22.2 vs 28.6). Calibration from GW5 onward was fine, which is why season-level metrics never showed it. Measured 2026-10-20. |
@@ -6318,6 +6318,144 @@ present read as the question being answered.
 
 ---
 
+## S74 / S75 — 2024-25 is a FORMATION failure, and S72/S73's control was unfair
+
+`fpl2/run_2425.py`, `fpl2/run_formation.py`. The season had broken five
+results (S13, F20, F21, O31, S73). S73's version: a random legal XI with a
+sensible captain beat the model's XI by ~65-78 pts/season, the only season of
+eight where XI selection loses, while its armband effect was the largest of
+the eight.
+
+**Four hypotheses, three dead.**
+
+| hypothesis | verdict |
+|---|---|
+| Salah's 344-point outlier | **refuted for XI**, confirmed for the ARMBAND |
+| the model mis-ranks that season | **refuted** |
+| the defensive-contribution rule | **refuted -- it postdates the season** |
+| the formation search | **CONFIRMED** |
+
+### S74 -- Salah explains the armband and not the XI
+
+Remove a player from the selectable pool and re-measure; the forecast is not
+refitted, because the question is about squad composition, not training.
+
+| 2024-25 | XI effect | vs base | armband | vs base |
+|---|---:|---:|---:|---:|
+| base | -65.2 | -- | +126.1 | -- |
+| **-Salah** | -74.9 | -9.7 | **+67.1** | **-59.0** |
+| -second (control) | -66.8 | -1.6 | +109.8 | -16.2 |
+| 2023-24 -top (control season) | +165.6 | +0.1 | +71.0 | -1.6 |
+
+Removing him had to move the XI effect **+65** to restore it. It moved
+**-9.7**, the wrong way. For the ARMBAND it halves the anomaly against a
+-16.2 control, and in a normal season removing the top scorer moves the
+armband -1.6. So Salah is roughly half the armband story and none of the XI
+story.
+
+**A seed caveat that applies backwards.** S74's base XI effect is -65.2 where
+S73 reported -78.3 -- same code, different shuffle seed. **Per-season XI
+figures carry about +/-13 of seed noise**, so the -9.7 and -1.6 above are
+both inside it and only the negative conclusion survives. S73's pooled result
+is unaffected (8 seasons, 3,636 squad-gameweeks); its per-season column
+should not be read to better than +/-13, which was not stated when it was
+recorded.
+
+### The cross-season correlation that had to be thrown away
+
+`corr(top scorer's margin, XI effect) = -0.875` over eight seasons, which
+reads as the whole answer. **Drop 2024-25 and it flips to +0.380**, and the
+armband correlation flips from +0.663 to -0.825. 2024-25's margin is 108
+where every other season is 2-21. A line through one point five times the
+range of the others is that point. It was nearly quoted as the mechanism.
+
+### The model ranks 2024-25 BETTER than any other season
+
+| season | rank corr (all) | FWD | marginal 11th-vs-12th captured |
+|---|---:|---:|---:|
+| 2022-23 | 0.369 | 0.415 | 23.1% |
+| 2023-24 | 0.361 | 0.451 | 17.9% |
+| **2024-25** | **0.381** | **0.492** | **22.9%** |
+| 2025-26 | 0.348 | 0.448 | 8.1% |
+
+Best of eight overall, best forwards, second-best at the marginal decision
+that actually drives XI choice. Whatever fails that season, it is not the
+ordering of players.
+
+### S75 -- it is the FORMATION, and pinning it removes the inversion
+
+2024-25 sits at a corner of the legal formation space no other season
+approaches:
+
+| season | xp formation | truth would pick | DEF gap |
+|---|---|---|---:|
+| **2024-25** | **4.87-2.13-3.00** | 3.95-3.27-2.78 | **+0.92** |
+| all seven others | 3.37-3.81 DEF | within 0.2 of truth | -0.07..+0.19 |
+
+4.87 defenders is pinned against the legal maximum of 5; 2.13 midfielders
+against the legal minimum of 2. Separate choosing the SHAPE from choosing the
+PLAYERS -- selection effect = xp fill minus random fill, armband pinned to xp
+throughout:
+
+| season | free | formation pinned | fixed 3-4-3 | formation cost |
+|---|---:|---:|---:|---:|
+| 2018-19 | +131.0 | +114.8 | +109.3 | -34.9 |
+| 2019-20 | +88.7 | +53.4 | +56.9 | -10.7 |
+| 2020-21 | +125.6 | +86.0 | +86.6 | -14.9 |
+| 2021-22 | +81.4 | +61.6 | +62.8 | -34.1 |
+| 2022-23 | +189.9 | +138.4 | +115.2 | -30.7 |
+| 2023-24 | +165.5 | +108.0 | +118.2 | -18.2 |
+| **2024-25** | **-65.2** | **+41.4** | **+51.5** | **-128.6** |
+| 2025-26 | +91.5 | +108.9 | +80.9 | -51.6 |
+
+**Pin the shape and the inversion vanishes.** The formation choice costs
+-128.6 that season, two and a half times any other.
+
+**The fix is NOT to stop searching.** `f343_xp - free_xp = -29.6 pts/season,
+t -5.22, MDE 15.9, 0/8 seasons`: the free search beats a fixed 3-4-3
+everywhere, 2024-25 included by 17.2. A good mechanism that fails badly once.
+
+### The correction to S72 and S73
+
+| control | selection effect | t | MDE | seasons |
+|---|---:|---:|---:|---:|
+| free formation | +100.8 | 3.69 | 76.4 | 7/8 |
+| formation pinned | +88.9 | 7.40 | 33.6 | **8/8** |
+| fixed 3-4-3 | +85.1 | 8.99 | 26.5 | **8/8** |
+
+Under a free formation `best_xi` lets the SHUFFLE arm choose the shape that
+maximises its own random draw. That is not a random control: it hands the
+null an optimisation the real arm does not get. Measured, it is worth
+**+13.9 pts/season to the null, 6/8 seasons -- and +134 in 2024-25**, the
+largest of any season and exactly where the control appeared to win.
+
+**S72's +173.9 and S73's +94.0 both inherit this.** The direction and every
+conclusion stand -- the forecast beats random and all three cheap heuristics
+-- but the honest selection effect is **+85 to +89 with about a third of the
+error bar and 8/8 rather than 7/8**. Both were reported without noticing.
+
+### What is still unexplained
+
+The model predicts defenders at **1.88** in 2024-25, the LOWEST of eight
+seasons, and fields **4.87** of them. The route from one to the other is not
+established, and without it there is a diagnosis and no fix. **O64.**
+
+**R75: a null that optimises is not a null.** The shuffle arm was allowed to
+pick its formation, so it was not "a random XI" but "the best XI for a random
+draw". The giveaway was available all along: the free comparison had three
+times the MDE of the pinned one and lost a season the pinned ones won.
+Whenever a control is handed the same freedom as the treatment, check what it
+does with it.
+
+**R76: when a season breaks N results, suspect the instrument before the
+season.** 2024-25 broke five. One of the five turned out to be the control's
+artefact amplified by a real mechanism, and the real mechanism (formation)
+was never about the season being strange -- the search simply hits a corner
+there. Five independent failures looked like a property of the data and at
+least partly were a property of how it was measured.
+
+---
+
 ---
 
 # Appendix — script index
@@ -6377,3 +6515,5 @@ present read as the question being answered.
 | `fpl2/run_stale_mask.py` | Is masking a drifting feature better than letting it drift? (S71/M39) |
 | `fpl2/run_xi_signal.py` | Does the XI/bench split carry signal? Shuffle-controlled, 8 seasons (S72) |
 | `fpl2/run_xi_decomp.py` | How much of S72 was the XI and how much the armband? (S73, O63) |
+| `fpl2/run_2425.py` | Does removing Salah restore XI selection in 2024-25? (S74) |
+| `fpl2/run_formation.py` | Formation vs selection: what actually breaks 2024-25 (S75) |
