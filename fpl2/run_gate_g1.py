@@ -28,6 +28,9 @@ XP_CACHE = C.cache("fpl2_xp.pkl")
 
 def build_comparison_panels():
     """One panel per season carrying BOTH signals on identical rows."""
+    # O73: three scripts write this slot. Say which model is being judged --
+    # "G1 FAIL" is meaningless without the name of the signal that failed.
+    print(f"  SIGNAL UNDER TEST -- {C.describe(XP_CACHE)}", flush=True)
     new_xp = pickle.load(open(C.require(XP_CACHE, "run_g4.py"), "rb"))
     base = data.build_panel()
     out = {}

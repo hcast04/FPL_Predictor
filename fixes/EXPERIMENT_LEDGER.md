@@ -7365,6 +7365,76 @@ being true the moment /tmp was cleared, with no alert in between.
 
 ---
 
+## O73 — `fpl2_xp.pkl` is a slot, and nothing recorded what was in it
+
+Logged after O72 as a "three-producer collision". Reading the code changed
+the diagnosis: **it is not a collision, it is a deliberate slot.**
+
+`run_g4.py`, `run_g8.py` and `run_ceiling_gate.py` all write
+`fpl2_xp.pkl` with the **same schema** but from **different models** -- the
+xG/xA attacking-target model, the external-priors model, and the
+sustained-rate ceiling model. `run_ceiling_gate.py` says so in its own
+output: *"wrote ... -- run_gate_g1.py can now run against the ceiling
+model"*. The slot exists so a signal can be swapped in and G1 re-run against
+it. That design is sound and is left alone.
+
+**The defect is that nothing recorded WHICH model was in the slot.** Three
+consumers -- `run_gate_g1.py`, `run_gate_g2.py`, `run_simple_gate.py` --
+read whichever ran last and print a verdict without naming the signal.
+`run_simple_gate.py` calls it "the complex model" regardless of which of the
+three wrote it.
+
+**"G1 FAIL" is meaningless without the name of the signal that failed**, and
+G1 is the gate that decides whether the rebuilt model replaces legacy.
+
+### The fix
+
+`C.stamp(path, produced_by)` writes a **sidecar** `.meta.json`, so the
+pickle format is untouched and every existing reader keeps working.
+`C.provenance` reads it back; `C.describe` renders the one line a consumer
+prints. All three producers stamp; all three consumers report.
+
+An unstamped slot is not silently tolerated -- it prints
+`producer UNKNOWN -- nothing recorded which model wrote it`.
+
+### The live slot, stamped retroactively
+
+The cache on disk was stamped `run_g4.py` **with its attribution verified**:
+md5-identical to a backup taken immediately after `run_g4.py` produced it,
+and `run_g8.py` crashed before reaching its own write. The sidecar records
+that the stamp was applied after the fact rather than pretending otherwise.
+
+Re-running G1 with the stamp in place reproduces **O71's figures exactly**
+(-113 / -233 / +137, mean -70), which confirms that re-run did judge
+`run_g4.py`'s signal:
+
+```
+  SIGNAL UNDER TEST -- fpl2_xp.pkl: written by run_g4.py at 2026-12-11T13:17:10+00:00
+```
+
+### Note on O69
+
+`C.require(XP_CACHE, "run_g4.py")` names one producer of three. As a
+"what should I run to create this" hint that is still correct -- `run_g4.py`
+is the default signal -- but it is not the whole truth, and the `describe`
+line now carries it.
+
+11 tests. Negative-controlled: 7 of 11 fail with the stamp calls stripped and
+the sidecar held aside; all seven touched files verified byte-identical on
+restore. **The other 4 were NOT meaningfully controlled** -- they exercise
+`stamp`/`provenance` directly, and the control stripped the call sites rather
+than the helper, so they would only have failed with `AttributeError`.
+Recorded rather than counted as coverage.
+
+**R97: a shared slot needs to say what is in it, or every verdict downstream
+is anonymous.** The design here was right and the bookkeeping was missing;
+the cost is that no recorded G1 result names the signal it judged.
+
+**R98: "collision" was the wrong word, and reading the producers' own output
+fixed it.** `run_ceiling_gate.py` had been printing its intent all along.
+
+---
+
 ---
 
 # Appendix — script index

@@ -30,6 +30,8 @@ def main():
     raw = data.load_raw()
     panel = data.build_panel(raw); tf = team.team_fixtures(raw)
     cx_path = CACHE / "fpl2_xp.pkl"
+    if cx_path.exists():            # O73: three scripts write this slot
+        print(f"  complex signal -- {C.describe(cx_path)}", flush=True)
     complex_xp = pickle.load(open(cx_path, "rb")) if cx_path.exists() else None
     if complex_xp is None:
         print("  (complex-model cache absent -- simple vs legacy only)", flush=True)

@@ -65,6 +65,7 @@ def main():
               f"  xp q99 {hi.xp.quantile(.99):5.2f} max {hi.xp.max():5.2f}"
               f"   [{time.time()-t0:5.0f}s]", flush=True)
     pickle.dump(res, open(C.cache("fpl2_xp.pkl"), "wb"))
+    C.stamp(C.cache("fpl2_xp.pkl"), "run_g4.py")   # O73: the slot is shared
     print(f"\n[{time.time()-t0:5.0f}s] forecasts cached -> "
           f"{C.cache('fpl2_xp.pkl')}", flush=True)
 

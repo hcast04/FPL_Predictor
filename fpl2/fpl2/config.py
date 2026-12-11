@@ -34,6 +34,55 @@ SCRATCH = Path(os.environ.get("BAKE_DIR") or (DATA / "scratch"))
 SCRATCH.mkdir(parents=True, exist_ok=True)
 
 
+def stamp(path, produced_by: str):
+    """
+    Record which script wrote `path` (O73).
+
+    `fpl2_xp.pkl` is a SLOT, not an artefact: `run_g4.py`, `run_g8.py` and
+    `run_ceiling_gate.py` all write it, with the same schema but from
+    different models, so that `run_gate_g1.py` can be re-run against
+    whichever signal you want to test. That is deliberate.
+
+    What was missing is any record of WHICH signal is in there. "G1 FAIL"
+    means nothing without the name of the model that failed.
+
+    Written as a sidecar so the pickle format is untouched and old readers
+    keep working.
+    """
+    import json
+    from datetime import datetime, timezone
+
+    path = Path(path)
+    meta = path.with_name(path.name + ".meta.json")
+    meta.write_text(json.dumps(
+        {"produced_by": produced_by,
+         "written": datetime.now(timezone.utc).isoformat(timespec="seconds")},
+        indent=2) + "\n")
+
+
+def provenance(path):
+    """Who wrote `path`, or None if it is unstamped. See `stamp` (O73)."""
+    import json
+
+    meta = Path(path).with_name(Path(path).name + ".meta.json")
+    if not meta.exists():
+        return None
+    try:
+        return json.loads(meta.read_text())
+    except (ValueError, OSError):
+        return None
+
+
+def describe(path) -> str:
+    """One line naming the model in a slot, for a consumer to print (O73)."""
+    p = provenance(path)
+    if p is None:
+        return (f"{Path(path).name}: producer UNKNOWN -- nothing recorded "
+                f"which model wrote it (O73)")
+    return (f"{Path(path).name}: written by {p['produced_by']} "
+            f"at {p.get('written', '?')}")
+
+
 def require(path, produced_by: str):
     """
     Return `path`, or raise a FileNotFoundError that NAMES its producer.
