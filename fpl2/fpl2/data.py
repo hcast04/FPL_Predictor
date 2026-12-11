@@ -17,8 +17,16 @@ import pandas as pd
 
 from . import config as C
 
+# "AM" is ASSISTANT MANAGER, not attacking midfielder (M40). FPL added the
+# Assistant Manager chip in 2024-25 from GW23: a manager fills a separate chip
+# slot for three gameweeks, is never one of the fifteen and never in the XI.
+# Mapping it to "MID" put 20 managers in the midfield pool at 0.5-1.5m scoring
+# up to 9.1 pts/gw without playing a minute -- the most cost-efficient asset a
+# squad optimiser can see. It is left UNMAPPED so the `notna()` filter below
+# drops all 322 rows. Modelling the chip would need its own slot, not a
+# position.
 _POS_MAP = {"GK": "GK", "GKP": "GK", "DEF": "DEF", "MID": "MID",
-            "AM": "MID", "FWD": "FWD"}
+            "FWD": "FWD"}
 
 _SUM_COLS = ["total_points", "minutes", "goals_scored", "assists",
              "clean_sheets", "goals_conceded", "saves", "bonus", "bps",

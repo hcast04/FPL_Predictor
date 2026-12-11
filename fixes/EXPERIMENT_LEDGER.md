@@ -6320,6 +6320,16 @@ present read as the question being answered.
 
 ## S74 / S75 — 2024-25 is a FORMATION failure, and S72/S73's control was unfair
 
+> **SUPERSEDED BY M40 (2026-12-11), SAME DAY.** The formation was the real
+> mechanism, but its CAUSE was a data defect one layer up: `"AM"` (Assistant
+> Manager) was mapped to `"MID"`, putting 20 football managers in the midfield
+> pool. **S74 below is dead in full** -- both its arms ran on squads stuffed
+> with managers, so neither "Salah refuted for the XI" nor "Salah halves the
+> armband" survives. **S75's 2024-25 column is dead** and is re-measured in
+> M40. What survives unchanged: S75's finding that the free-formation shuffle
+> arm is an unfair control, and `f343_xp - free_xp = -29.6, 0/8`. Read the rest
+> of this entry as the investigation that FOUND M40, not as results.
+
 `fpl2/run_2425.py`, `fpl2/run_formation.py`. The season had broken five
 results (S13, F20, F21, O31, S73). S73's version: a random legal XI with a
 sensible captain beat the model's XI by ~65-78 pts/season, the only season of
@@ -6456,6 +6466,128 @@ least partly were a property of how it was measured.
 
 ---
 
+## M40 — "AM" is Assistant Manager, not attacking midfielder
+
+`fpl2/fpl2/data.py:21`. One dictionary entry.
+
+```python
+_POS_MAP = {"GK": "GK", "GKP": "GK", "DEF": "DEF", "MID": "MID",
+            "AM": "MID", "FWD": "FWD"}        # <-- AM is ASSISTANT MANAGER
+```
+
+FPL introduced the Assistant Manager chip in 2024-25 at GW23. A manager fills
+a SEPARATE chip slot for three gameweeks: never one of the fifteen, never in
+the XI. The raw export labels them position `"AM"`. It was read as "attacking
+midfielder".
+
+**What reached the panel.** 20 football managers -- Arteta, Guardiola, Slot,
+Moyes, Postecoglou -- as midfielders:
+
+| | managers | real players |
+|---|---|---|
+| price | **0.5 - 1.5** | FPL floor is 3.8 |
+| minutes, all season | **0** | -- |
+| points per gameweek | up to **9.14** | -- |
+| rows scoring with 0 minutes | **242** | **0 of 253,692** |
+
+312 panel rows, one season, all MID.
+
+**Why it broke exactly the XI measurements.** `neutral_squads` optimises prior
+points per unit cost, so a free asset scoring six a week is the most
+attractive thing that can exist -- it bought managers into nearly every
+2024-25 squad. The model correctly forecast ~0 for someone with no minutes.
+`best_xi` therefore played five defenders and the legal minimum of two
+midfielders. **And a random XI beat it by fielding managers and collecting
+points no footballer earned.**
+
+The within-squad midfield ladder is the whole story:
+
+| 2024-25 MID xp by rank | #1 | #2 | #3 | #4 | #5 |
+|---|---:|---:|---:|---:|---:|
+| before | 5.19 | 0.64 | **0.01** | **0.01** | **0.01** |
+| after | 7.25 | 5.15 | 4.16 | 3.30 | 2.18 |
+| every other season | ~5.5 | ~4.2 | ~3.6 | ~2.9 | ~1.9 |
+
+**The fix.** Leave `"AM"` unmapped; the existing `d[d["position"].notna()]`
+filter on the next line drops all 322 raw rows. Nine lines changed, eight of
+them comment.
+
+**What it does to 2024-25.**
+
+| | before | after |
+|---|---|---|
+| formation (D-M-F) | 4.87-2.13-3.00 | **3.28-4.28-2.44** |
+| DEF gap vs optimum | +0.92 | **-0.02** (cleanest of any season) |
+| XI selection effect | **-65.2** | **+162.8** (2nd best of eight) |
+| formation cost | -128.6 | **-41.0** (normal range -11..-54) |
+
+**What it does to the pooled results** -- the bug was injecting NOISE into
+every eight-season result spanning 2024-25, not creating the headlines:
+
+| control | before | after |
+|---|---|---|
+| free formation | +100.8, t 3.69, MDE 76.4, 7/8 | **+129.6, t 9.14, MDE 39.7, 8/8** |
+| formation pinned | +88.9, t 7.40, MDE 33.6, 8/8 | **+100.0, t 9.35, MDE 29.9, 8/8** |
+| fixed 3-4-3 | +85.1, t 8.99, MDE 26.5, 8/8 | **+93.6, t 10.83, MDE 24.2, 8/8** |
+
+`f343_xp - free_xp` is **-29.6, 0/8 in BOTH runs**, unchanged: the formation
+search still earns its place against a fixed 3-4-3.
+
+**Tests.** `fpl2/tests/test_assistant_manager.py`, 6 tests, negative-
+controlled -- 4 failed against the unfixed code with the right symptom. A
+seventh was written and DELETED: asserting `"AM" not in positions` passes both
+before (AM became MID) and after (AM dropped), so it tested nothing.
+
+The load-bearing one is `test_nobody_scores_without_playing`: FPL awards no
+points to a player with zero minutes, true for all 253,692 real rows and false
+for all 242 manager rows. It catches this defect without naming it.
+
+### What M40 invalidates
+
+| result | status |
+|---|---|
+| S74 (Salah) | **DEAD in full** -- both arms on corrupted squads |
+| S73 per-season 2024-25 | **DEAD** -- the XI inversion was this bug |
+| S75 2024-25 column | **re-measured above** |
+| S13, F20, F21, O31 | **UNVERIFIED** -- the other four results 2024-25 "broke" |
+| S64-S72 pooled | direction holds, error bars were inflated by this |
+
+**R77: a season that breaks N results is a data defect until proven
+otherwise.** R76 said suspect the instrument; that was right and aimed at the
+wrong layer -- the measurement was fine, the panel was not. Five independent
+failures in one season out of eleven is not a property of football.
+
+**R78: price and minutes are free integrity checks.** FPL's floor is 3.8m and
+no one scores on zero minutes. Both were violated 242 times in a panel that
+had been measured against for months. Neither was ever asserted. A cheap
+invariant on a loaded frame is worth more than a careful experiment on it.
+
+**R79: a one-word gloss in a lookup table is a silent modelling decision.**
+`"AM": "MID"` reads as a typo-level detail and was worth 228 points a season
+in a headline result. Expansions of ambiguous codes belong in a comment at the
+point of mapping.
+
+---
+
+## O65 — rebuilding the panel from source destroys the live season
+
+Found while fixing M40. `data.build_panel(load_raw(extended=True))` produces
+every season from the historical CSV, but the CURRENT season reaches the panel
+only through the live FPL API in `run_live_chip.py`. A rebuild the documented
+way silently dropped all **9,267 rows of 2026-27**, leaving a panel that looks
+complete and ends in May.
+
+Caught only because the row delta was -9,579 where M40 predicts -322. The fix
+for M40 was then applied surgically to a backup instead, verified identical to
+a full rebuild across all 37 columns for 2024-25 before writing.
+
+Not fixed. The rebuild path needs to re-attach the live season, or refuse to
+write a panel missing the current one. Related to the S70 note that a cache
+with no producer ages silently -- this is the same cache with a producer that
+quietly truncates it.
+
+---
+
 ---
 
 # Appendix — script index
@@ -6516,4 +6648,4 @@ least partly were a property of how it was measured.
 | `fpl2/run_xi_signal.py` | Does the XI/bench split carry signal? Shuffle-controlled, 8 seasons (S72) |
 | `fpl2/run_xi_decomp.py` | How much of S72 was the XI and how much the armband? (S73, O63) |
 | `fpl2/run_2425.py` | Does removing Salah restore XI selection in 2024-25? (S74) |
-| `fpl2/run_formation.py` | Formation vs selection: what actually breaks 2024-25 (S75) |
+| `fpl2/run_formation.py` | Formation vs selection: what actually breaks 2024-25 (S75, M40) |
