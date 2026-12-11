@@ -7106,6 +7106,85 @@ code that could test it would not start.
 
 ---
 
+## O70 — the baseline cannot be reproduced, because the engine that made it was never committed
+
+O69 left `run_g4.py` running but not reproducing its own annotated baseline.
+O70 asked which feature recipe closes the gap. **None can**, and the reason is
+not a recipe.
+
+### Q1 — Mechanism 1 is feature-independent, proved by running it
+
+`run_g4.py`'s clean-sheet mechanism consumes only `tf` and `team.*`;
+`feats`/`names` are never passed to it. Rather than assert that from reading
+the code, the AUC was computed under two different feature recipes:
+
+| season | understat ON | understat OFF | recorded | delta |
+|---|---:|---:|---:|---:|
+| 2023-24 | 0.592251 | 0.592251 | 0.6036 | -0.0113 |
+| 2024-25 | 0.628644 | 0.628644 | 0.6177 | +0.0109 |
+| 2025-26 | 0.624640 | 0.624640 | 0.6177 | +0.0069 |
+
+**Identical to six decimals** across recipes carrying 93 vs 100 feature
+names. So the gap is DATA-level and no feature recipe can touch it.
+
+### Q2 — my understat hypothesis was WRONG
+
+M32 (2026-11-05) found a kickoff-time format clash that coerced 113,582 rows
+to `NaT` and silently deleted Understat from four seasons -- fixed AFTER the
+recorded run. I predicted that turning understat off would move the tails
+toward the recorded 0.289 / 5.04. **It does not:**
+
+| | a90max | xp_max |
+|---|---|---|
+| understat ON | 0.473-0.489 | 8.50-10.02 |
+| understat OFF | **0.473-0.489** | 9.08-11.77 |
+| recorded | 0.289 | 5.04 |
+
+`a90max` is *identical* between arms -- the per-90 rate features are
+FPL-derived and do not depend on the flag at all -- and `xp_max` moves
+FURTHER away. Distance to recorded: 0.193 either way. Hypothesis refuted.
+
+### The actual answer
+
+| | date |
+|---|---|
+| G2 + `run_g4` baseline measured | **2026-10-20** |
+| `fpl2` first committed (`6c1bbcb`) | 2026-10-23 |
+| `run_g4.py` enters the repo (`bfddd27`) | 2026-10-29 |
+| M32 restores Understat (`38da352`) | 2026-11-05 |
+
+The G2 entry was committed *in the same commit that added `fpl2`*. And
+**no Python file was ever committed before 2026-10-23** -- at `717943b` the
+repo held 126 files, all data and README. The predecessor engine that
+produced these figures was never under version control.
+
+This is O69's failure mode one level up: not a lost artefact, a lost
+codebase. `run_g4.py`'s stale baselines are retired and replaced with values
+measured on this engine, with the provenance stated in the docstring.
+
+### Scope -- O71
+
+The ledger carries **135 dated measurements from 2026-10-19..22**, against 32
+dated on or after 2026-10-23. The majority of recorded results predate the
+engine now in the repo.
+
+**This does NOT make them wrong, and no global verdict is issued here.** It
+makes them unreproducible in this codebase. Some have already been superseded
+by re-runs on `fpl2` (S72b/S73b, O66). **Which of the 135 have NOT been
+re-run is the open question, and that list is O71.** G2 is one confirmed
+case: re-run in O69, same verdict, opposite signs on both honest-prior
+seasons.
+
+**R91: a result is only as durable as the code that produced it, and this
+repo committed its data for three months before it committed any code.**
+2026-07-24 for `data/`; 2026-10-23 for the engine.
+
+**R92: "which configuration reproduces X" presumes X came from a
+configuration.** Two arms were run before the question was checked for that
+presumption; the git history answered it in one command.
+
+---
+
 ---
 
 # Appendix — script index
