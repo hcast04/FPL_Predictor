@@ -1,5 +1,17 @@
 #!/usr/bin/env python3
-"""G4+G5: xG/xA attacking targets and an xGC team model. Logs per season."""
+"""
+G4+G5: xG/xA attacking targets and an xGC team model. Logs per season.
+
+The figures this script used to carry as its baseline -- clean-sheet AUC
+0.6036/0.6177/0.6177, a90max 0.289, xp max 5.04 -- were measured 2026-10-20
+by the PREDECESSOR ENGINE. `fpl2` was first committed 2026-10-23 and this
+file entered the repo 2026-10-29, nine days after the numbers annotated in
+it. No Python was ever committed before 2026-10-23, so that engine is gone
+and those figures cannot be reproduced here by any configuration (O70).
+
+They have been replaced below by values measured on this engine 2026-12-11.
+Do not compare a run of this script to anything dated before 2026-10-23.
+"""
 import pickle, sys, time
 from pathlib import Path
 import numpy as np, pandas as pd
@@ -20,7 +32,8 @@ def main():
     feats, names = features.build_cached(data.build_panel(raw), tf)
     print(f"[{time.time()-t0:5.0f}s] team fixtures built", flush=True)
 
-    print("\nMECHANISM 1 — clean-sheet model on xGC (was 0.6036/0.6177/0.6177)", flush=True)
+    print("\nMECHANISM 1 — clean-sheet model on xGC "
+          "(fpl2 2026-12-11: 0.5923/0.6286/0.6246)", flush=True)
     for s in C.HOLDOUT_SEASONS:
         p = team.walk_forward(tf, s).dropna(subset=["conceded"])
         m = team.TeamModel().fit(tf[tf.season < s])
@@ -28,7 +41,8 @@ def main():
               f"  CS pred {p.clean_sheet_prob.mean():.3f} actual {(p.conceded==0).mean():.3f}"
               f"  scale {m.scale:.3f}   [{time.time()-t0:5.0f}s]", flush=True)
 
-    print("\nMECHANISM 2 — rate tails and xP tail (legacy: a90max 0.289, xp max 5.04)", flush=True)
+    print("\nMECHANISM 2 — rate tails and xP tail "
+          "(fpl2 2026-12-11: a90max 0.473-0.489, xp max 8.50-10.02)", flush=True)
     P = rates.RateModel.PREFIX
     res = {}
     for s in C.HOLDOUT_SEASONS:
