@@ -1139,6 +1139,31 @@ so it could have failed for that reason alone. **It did not.** Both seasons
 that DID have honest out-of-sample prior residuals (2024-25, 2025-26) also got
 worse. The idea is rejected on its merits, not on a technicality.
 
+**NOTE ADDED O69 (2026-12-11): that last paragraph no longer reproduces.**
+The features this gate consumed came from `fpl2_features.pkl`, which nothing
+in the repo produced and which /tmp has since cleared. Re-run on features
+rebuilt from `features.build_cached`:
+
+| season | recorded 2026-10-20 | O69 rebuild |
+|---|---:|---:|
+| 2023-24 | -0.129 | 0.000 |
+| 2024-25 | **-0.030** | **+0.064** |
+| 2025-26 | **-0.032** | **+0.028** |
+
+**The verdict is unchanged -- 2/3 is still a FAIL, the gate needs 3/3, and
+`alpha` was not tuned.** But the sign flipped on BOTH seasons that have
+honest priors, which is precisely the evidence the "rejected on its merits"
+sentence rests on. On the rebuilt features the correction HELPS where it has
+evidence to work with, and 2023-24 -- the season that cannot have an honest
+prior -- is now the only one that fails, which is the technicality the
+original note was written to rule out.
+
+The base figures differ too (4.229/4.630/4.312 recorded vs
+4.593/4.843/4.295 rebuilt), so the two runs did not see the same features.
+**Which is correct is unknown and may be unknowable**: the artefact behind the
+recorded run is gone. Do not treat either reasoning as settled until O70.
+The REJECTION stands either way; only the stated reason for it is in doubt.
+
 **WHY it failed — per-player over-prediction does not persist.** 528 players
 with >=10 appearances in both 2024-25 and 2025-26, honest out-of-sample ratios
 (actual/predicted) in each:
@@ -6995,6 +7020,89 @@ survivable. Nothing mentioned it in any README, session note or docstring.
 **R87: a default that points outside the project will eventually be cleared.**
 `$HOME` in October, `/tmp` now -- the same defect twice, found both times
 only after data had already been lost.
+
+---
+
+## O69 — the two artefacts nothing produced, and what running them revealed
+
+`run_g4.py` and `run_gate_g2.py` opened `fpl2_features.pkl` and
+`fpl2_featnames.pkl`. **Nothing in the repo wrote either.** They were an
+ad-hoc command in some past session; when /tmp was cleared both scripts
+became unrunnable, and no producer-first ordering (O68) fixes that, because
+there was no producer.
+
+They were never a missing cache. They are exactly what `features.build(panel,
+tf)` returns -- a call made **64 times elsewhere in the repo**. Added
+`features.build_cached(panel, fixtures, rebuild=False)`, which builds, writes
+both files and memoises, and pointed both scripts at it.
+
+Also wired `run_gate_g2.py`'s xp cache to `C.require(..., "run_g4.py")` --
+`run_g4.py` writes `fpl2_xp.pkl` and `run_gate_g2.py` consumes it, so the
+chain is now named at the point of failure. And three `print` statements
+still announced `/tmp` destinations after O68 moved the files.
+
+### `run_g4.py` now runs -- and does not reproduce its own docstring
+
+228s, exit 0, forecasts written. The figures annotated in the script as the
+expected baseline:
+
+| | recorded in the docstring | this run |
+|---|---|---|
+| clean-sheet AUC | 0.6036 / 0.6177 / 0.6177 | 0.5923 / 0.6286 / 0.6246 |
+| a90max | 0.289 | 0.473 / 0.489 / 0.484 |
+| xp max | 5.04 | 9.67 / 10.02 / 8.50 |
+
+The AUCs land within about +/-0.01 either way, so the team model is
+recognisably the same. **The rate tails are not**: `a90max` is ~1.7x the
+recorded value and `xp max` roughly 2x.
+
+**I cannot attribute the difference, and will not guess.** The recipe is
+INFERRED from how the frame is consumed, not recovered. Candidate causes
+include `USE_UNDERSTAT_FEATURES` (now defaults True), a different panel era,
+or a cap applied in the lost producer -- `xp max 5.04` has the look of a
+capped number. Distinguishing them means rebuilding under each hypothesis and
+comparing, which is **O70**, and even then there is no ground truth to check
+against, because the artefact that produced the recorded figures is gone.
+
+**Until O70 settles it, figures from `run_g4.py` and `run_gate_g2.py` are not
+comparable to anything recorded before the artefact was lost.** That caveat
+is in both scripts and in `build_cached`'s docstring, and a test asserts it
+stays there.
+
+8 tests, negative-controlled: 7 of 8 fail against the unfixed scripts.
+The 8th (`test_no_script_announces_a_tmp_destination`) is a **weak** guard --
+its regex `[^)]*` stops at the `)` inside an f-string format spec, so it never
+matched `run_ceiling_gate.py`'s message. That one was found and fixed by hand,
+not by the test. Recorded here rather than quietly left to look like coverage.
+
+**R88: a stale baseline in a docstring is a claim, and running the code is
+how you find out it is false.** These numbers sat in `run_g4.py` as "was
+0.6036/0.6177/0.6177" through every session that could not run the script.
+
+### The chain runs end to end -- and that is how this was found
+
+`run_g4.py` (228s) writes `fpl2_xp.pkl`; `run_gate_g2.py` consumes it and
+completes, printing the declared gate verdict. Both scripts work for the
+first time since /tmp was cleared.
+
+Running `run_gate_g2.py` is what surfaced the G2 discrepancy noted in that
+entry above: same FAIL verdict, opposite signs on both honest-prior seasons.
+**Nothing short of executing it would have found that** -- the script had
+been unrunnable, so no session could check the recorded reasoning against
+the code that produced it.
+
+One correction to my own first reading: 2023-24's +0.000 is NOT structural.
+`Reliability.apply` falls back to within-season evidence when the prior table
+is empty, so a nonzero delta is possible there; the correction simply got no
+purchase. The gate is not unpassable by construction.
+
+**R89: "make it runnable" and "make it reproduce" are different jobs.** O69
+did the first. Nothing yet does the second, and the artefact that would
+settle it no longer exists.
+
+**R90: an unrunnable script freezes its recorded conclusions beyond
+challenge.** G2's reasoning stood unexamined from 2026-10-20 because the only
+code that could test it would not start.
 
 ---
 

@@ -4,14 +4,20 @@ import pickle, sys, time
 from pathlib import Path
 import numpy as np, pandas as pd
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from fpl2 import config as C, data, model, rates, team   # noqa: E402
+from fpl2 import config as C, data, features, model, rates, team   # noqa: E402
 from sklearn.metrics import roc_auc_score                # noqa: E402
 
 def main():
     t0 = time.time()
-    feats = pd.read_pickle(C.cache("fpl2_features.pkl"))
-    names = pickle.load(open(C.cache("fpl2_featnames.pkl"), "rb"))
-    tf = team.team_fixtures(data.load_raw())
+    # O69: `fpl2_features.pkl`/`fpl2_featnames.pkl` were READ here and
+    # WRITTEN by nothing in the repo, so this script could not be run at all
+    # once /tmp was cleared. They are exactly what `features.build` returns.
+    # The recipe is INFERRED from how the frame is consumed, not recovered --
+    # figures from this script may not reproduce ones recorded before the
+    # artefact was lost.
+    raw = data.load_raw()
+    tf = team.team_fixtures(raw)
+    feats, names = features.build_cached(data.build_panel(raw), tf)
     print(f"[{time.time()-t0:5.0f}s] team fixtures built", flush=True)
 
     print("\nMECHANISM 1 — clean-sheet model on xGC (was 0.6036/0.6177/0.6177)", flush=True)
@@ -37,7 +43,8 @@ def main():
               f"  xp q99 {hi.xp.quantile(.99):5.2f} max {hi.xp.max():5.2f}"
               f"   [{time.time()-t0:5.0f}s]", flush=True)
     pickle.dump(res, open(C.cache("fpl2_xp.pkl"), "wb"))
-    print(f"\n[{time.time()-t0:5.0f}s] forecasts cached -> /tmp/fpl2_xp.pkl", flush=True)
+    print(f"\n[{time.time()-t0:5.0f}s] forecasts cached -> "
+          f"{C.cache('fpl2_xp.pkl')}", flush=True)
 
 if __name__ == "__main__":
     main()
