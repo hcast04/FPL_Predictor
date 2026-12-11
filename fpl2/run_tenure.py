@@ -54,7 +54,7 @@ import numpy as np, pandas as pd
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from fpl2 import config as C, features, model, rates                 # noqa: E402
 
-SCRATCH = Path(os.environ.get("BAKE_DIR", "/tmp/bakeoff"))
+SCRATCH = C.SCRATCH          # O68: was /tmp/bakeoff, which /tmp clears
 OUT = SCRATCH / "bake"; OUT.mkdir(parents=True, exist_ok=True)
 KS = {"ten_K0": 0, "ten_K5": 5, "ten_K10": 10, "ten_K20": 20, "ten_K40": 40}
 KEEP = ["season", "gameweek", "player_code", "points", "cost",

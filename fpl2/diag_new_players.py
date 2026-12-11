@@ -6,7 +6,7 @@ import numpy as np, pandas as pd
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from fpl2 import config as C, data, features, model, team   # noqa: E402
 
-CACHE = Path("/tmp/fpl2_xp_2627.pkl")
+CACHE = C.cache("fpl2_xp_2627.pkl")
 
 def main():
     t0 = time.time()

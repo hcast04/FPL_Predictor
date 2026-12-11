@@ -23,7 +23,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from fpl2 import config as C, data, legacy, simulate   # noqa: E402
 
 NOISE_FLOOR = 148.0
-XP_CACHE = Path("/tmp/fpl2_xp.pkl")
+XP_CACHE = C.cache("fpl2_xp.pkl")
 
 
 def build_comparison_panels():
@@ -79,7 +79,7 @@ def main():
     if not passed:
         print("\n  The legacy signal stays. Record the result in the ledger and")
         print("  do NOT adjust the gate -- that is how the old project got to -inf.")
-    d.to_csv("/tmp/fpl2_gate_g1.csv", index=False)
+    d.to_csv(C.cache("fpl2_gate_g1.csv"), index=False)
     return 0
 
 

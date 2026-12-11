@@ -69,7 +69,7 @@ def main():
     t0 = time.time()
     raw = data.load_raw_live()   # O67: was /tmp, which /tmp clears on reboot
     panel = data.build_panel(raw); tf = team.team_fixtures(raw)
-    base_ext = pd.read_pickle("/tmp/fpl2_ext_understat.pkl")
+    base_ext = pd.read_pickle(C.require(C.cache("fpl2_ext_understat.pkl"), "run_g9.py"))
     feats, names = features.build(panel, tf)
     rng = np.random.RandomState(SEED)
     print(f"[{time.time()-t0:4.0f}s] setup done\n", flush=True)
@@ -114,7 +114,7 @@ def main():
     ok = (sum(x > 0 for x in ba) >= 3 and sum(x > 0 for x in bc) >= 3
           and sum(ba) > 2 * max(sum(ca), 0.0))
     print("  VERDICT:", "PASS" if ok else "FAIL", flush=True)
-    pickle.dump(res, open("/tmp/fpl2_g9_sim.pkl", "wb"))
+    pickle.dump(res, open(C.cache("fpl2_g9_sim.pkl"), "wb"))
     print(f"[{time.time()-t0:4.0f}s] DONE", flush=True)
 
 

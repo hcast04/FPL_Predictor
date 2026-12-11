@@ -6,7 +6,7 @@ import numpy as np, pandas as pd
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from fpl2 import config as C, data, external, features, model, team   # noqa: E402
 
-EXT_CACHE = Path("/tmp/fpl2_ext_all.pkl")
+EXT_CACHE = C.cache("fpl2_ext_all.pkl")
 SEASONS = list(C.HOLDOUT_SEASONS) + ["2026-27"]
 
 
@@ -70,8 +70,8 @@ def main():
     pickle.dump({k: v[["season","gameweek","player_code","position","team","cost",
                        "fixtures","points","xp","xp_raw"]]
                  for k, v in res.items() if k in C.HOLDOUT_SEASONS},
-                open("/tmp/fpl2_xp.pkl", "wb"))
-    res["2026-27"].to_pickle("/tmp/fpl2_xp_2627.pkl")
+                open(C.cache("fpl2_xp.pkl"), "wb"))
+    res["2026-27"].to_pickle(C.cache("fpl2_xp_2627.pkl"))
     print(f"[{time.time()-t0:4.0f}s] done", flush=True)
 
 

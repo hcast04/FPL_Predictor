@@ -9,8 +9,8 @@ from sklearn.metrics import roc_auc_score                # noqa: E402
 
 def main():
     t0 = time.time()
-    feats = pd.read_pickle("/tmp/fpl2_features.pkl")
-    names = pickle.load(open("/tmp/fpl2_featnames.pkl", "rb"))
+    feats = pd.read_pickle(C.cache("fpl2_features.pkl"))
+    names = pickle.load(open(C.cache("fpl2_featnames.pkl"), "rb"))
     tf = team.team_fixtures(data.load_raw())
     print(f"[{time.time()-t0:5.0f}s] team fixtures built", flush=True)
 
@@ -36,7 +36,7 @@ def main():
               f"  a90max {hi[P+'assists_per90'].max():.3f}"
               f"  xp q99 {hi.xp.quantile(.99):5.2f} max {hi.xp.max():5.2f}"
               f"   [{time.time()-t0:5.0f}s]", flush=True)
-    pickle.dump(res, open("/tmp/fpl2_xp.pkl", "wb"))
+    pickle.dump(res, open(C.cache("fpl2_xp.pkl"), "wb"))
     print(f"\n[{time.time()-t0:5.0f}s] forecasts cached -> /tmp/fpl2_xp.pkl", flush=True)
 
 if __name__ == "__main__":

@@ -22,7 +22,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from scipy import stats                                          # noqa: E402
 from fpl2 import config as C, data, measure, optimise            # noqa: E402
 
-SCRATCH = Path(os.environ.get("BAKE_DIR", "/tmp/bakeoff"))
+SCRATCH = C.SCRATCH          # O68: was /tmp/bakeoff, which /tmp clears
 BAKE = SCRATCH / "bake"
 HOLDOUTS = os.environ.get("HOLDOUTS", "").split(",") if os.environ.get("HOLDOUTS") \
     else ["2018-19", "2019-20", "2020-21", "2021-22",

@@ -23,10 +23,10 @@ PRIOR_OF = {"2024-25": "2023-24", "2025-26": "2024-25"}   # 2023-24 has no hones
 
 
 def main():
-    feats_df = pd.read_pickle("/tmp/fpl2_features.pkl")
-    names = pickle.load(open("/tmp/fpl2_featnames.pkl", "rb"))
+    feats_df = pd.read_pickle(C.cache("fpl2_features.pkl"))
+    names = pickle.load(open(C.cache("fpl2_featnames.pkl"), "rb"))
     tf = team.team_fixtures(data.load_raw())
-    cached = pickle.load(open("/tmp/fpl2_xp.pkl", "rb"))
+    cached = pickle.load(open(C.cache("fpl2_xp.pkl"), "rb"))
 
     rows = []
     adjusted = {}
@@ -81,7 +81,7 @@ def main():
     if not passed:
         print("\n  Does NOT proceed to G1. Record and do not tune alpha to rescue it.")
     else:
-        pickle.dump(adjusted, open("/tmp/fpl2_xp_adj.pkl", "wb"))
+        pickle.dump(adjusted, open(C.cache("fpl2_xp_adj.pkl"), "wb"))
         print("\n  proceeds to G1; adjusted forecasts cached")
     return 0
 

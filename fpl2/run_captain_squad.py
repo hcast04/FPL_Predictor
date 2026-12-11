@@ -30,7 +30,7 @@ SEEDS = 20
 
 def main():
     t0 = time.time()
-    fc = pickle.load(open("/tmp/fpl2_captain_forecasts.pkl", "rb"))
+    fc = pickle.load(open(C.require(C.cache("fpl2_captain_forecasts.pkl"), "run_captain_floor.py"), "rb"))
     raw = data.load_raw_live()   # O67: was /tmp, which /tmp clears on reboot
     panel = data.build_panel(raw)
     d = panel.sort_values(["season", "gameweek"]).copy()
@@ -80,7 +80,7 @@ def main():
     print(f"  shuffled control aggregate {sum(ca):+.0f}", flush=True)
     print(f"  per-season z vs control: "
           f"{', '.join(f'{z:.2f}' for _,_,_,z in rows.values())}", flush=True)
-    pickle.dump(rows, open("/tmp/fpl2_captain_squad.pkl", "wb"))
+    pickle.dump(rows, open(C.cache("fpl2_captain_squad.pkl"), "wb"))
     print(f"[{time.time()-t0:4.0f}s] DONE", flush=True)
 
 

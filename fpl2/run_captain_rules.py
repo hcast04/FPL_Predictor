@@ -31,7 +31,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from fpl2 import config as C, data, optimise   # noqa: E402
 
 SEASONS = list(C.HOLDOUT_SEASONS) + ["2026-27"]
-FC = Path("/tmp/fpl2_captain_forecasts.pkl")
+FC = C.cache("fpl2_captain_forecasts.pkl")
 
 
 def upside_features(panel):
@@ -67,7 +67,7 @@ def calibration_curve(fc, season, bins=12):
 
 def main():
     t0 = time.time()
-    fc = pickle.load(open(FC, "rb"))
+    fc = pickle.load(open(C.require(FC, "run_captain_floor.py"), "rb"))
     raw = data.load_raw_live()   # O67: was /tmp, which /tmp clears on reboot
     panel = data.build_panel(raw)
     up = upside_features(panel)
@@ -151,7 +151,7 @@ def main():
     print("A rule can only beat it where xp is biased -- which is what the", flush=True)
     print("calibrated arm tests directly. Upside arms are the F9 family, rerun", flush=True)
     print("with lagged proxies and a dose-response sweep.", flush=True)
-    pickle.dump({"per_gw": d, "res": res}, open("/tmp/fpl2_captain_rules.pkl", "wb"))
+    pickle.dump({"per_gw": d, "res": res}, open(C.cache("fpl2_captain_rules.pkl"), "wb"))
     print(f"[{time.time()-t0:4.0f}s] DONE", flush=True)
 
 

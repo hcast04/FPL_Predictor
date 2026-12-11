@@ -32,7 +32,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from fpl2 import config as C, measure, optimise                      # noqa: E402
 from run_bakeoff_score import cluster, load, HOLDOUTS                # noqa: E402
 
-SCRATCH = Path(os.environ.get("BAKE_DIR", "/tmp/bakeoff"))
+SCRATCH = C.SCRATCH          # O68: was /tmp/bakeoff, which /tmp clears
 K = int(os.environ.get("KOPT", "10"))
 SIGNAL = os.environ.get("OPT_SIGNAL", "m_full_us")    # XI + reference armband
 # Outputs are suffixed by the signal. The first run of this file used

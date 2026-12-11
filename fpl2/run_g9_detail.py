@@ -15,14 +15,14 @@ from fpl2 import config as C, data, external, features, model, team   # noqa: E4
 
 SEASONS = list(C.HOLDOUT_SEASONS) + ["2026-27"]
 TARGET = "2026-27"
-OUT = Path("/tmp/fpl2_g9_arms.pkl")
+OUT = C.cache("fpl2_g9_arms.pkl")
 
 
 def main():
     t0 = time.time()
     raw = data.load_raw_live()   # O67: was /tmp, which /tmp clears on reboot
     panel = data.build_panel(raw); tf = team.team_fixtures(raw)
-    base_ext = pd.read_pickle("/tmp/fpl2_ext_understat.pkl")
+    base_ext = pd.read_pickle(C.require(C.cache("fpl2_ext_understat.pkl"), "run_g9.py"))
     feats, names = features.build(panel, tf)
     print(f"[{time.time()-t0:4.0f}s] setup done", flush=True)
 

@@ -25,7 +25,7 @@ from scipy import stats                                               # noqa: E4
 from fpl2 import config as C, measure, simulate                       # noqa: E402
 from run_bakeoff_score import cluster, load, REF, HOLDOUTS            # noqa: E402
 
-SCRATCH = Path(os.environ.get("BAKE_DIR", "/tmp/bakeoff"))
+SCRATCH = C.SCRATCH          # O68: was /tmp/bakeoff, which /tmp clears
 K = int(os.environ.get("K2", "12"))
 # Season-suffixed outputs, so the runner can be fanned out one process per
 # holdout without eight processes overwriting each other's pickle. Metric 2 is

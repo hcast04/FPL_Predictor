@@ -30,7 +30,7 @@ GRID = (3, 5, 10, 20)
 
 def main():
     t0 = time.time()
-    fc = pickle.load(open("/tmp/fpl2_captain_forecasts.pkl", "rb"))
+    fc = pickle.load(open(C.require(C.cache("fpl2_captain_forecasts.pkl"), "run_captain_floor.py"), "rb"))
     raw = data.load_raw_live()   # O67: was /tmp, which /tmp clears on reboot
     panel = data.build_panel(raw)
     d = panel.sort_values(["season", "gameweek"]).copy()

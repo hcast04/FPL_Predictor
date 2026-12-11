@@ -39,7 +39,7 @@ import numpy as np, pandas as pd
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from fpl2 import config as C, features, model, rates, team       # noqa: E402
 
-SCRATCH = Path(os.environ.get("BAKE_DIR", "/tmp/bakeoff"))
+SCRATCH = C.SCRATCH          # O68: was /tmp/bakeoff, which /tmp clears
 OUT = SCRATCH / "bake"; OUT.mkdir(parents=True, exist_ok=True)
 QUANTILES = {"ceil_p95": 0.95, "ceil_p99": 0.99, "ceil_p995": 0.995,
              "ceil_p999": 0.999, "ceil_none": None}

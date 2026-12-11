@@ -38,7 +38,7 @@ from fpl2 import (config as C, data, features, measure, model,     # noqa: E402
                   optimise, project, rates)
 from run_bakeoff_score import cluster                              # noqa: E402
 
-SCRATCH = Path(os.environ.get("BAKE_DIR", "/tmp/bakeoff"))
+SCRATCH = C.SCRATCH          # O68: was /tmp/bakeoff, which /tmp clears
 HOLDOUTS = ["2018-19", "2019-20", "2020-21", "2021-22",
             "2022-23", "2023-24", "2024-25", "2025-26"]
 DOSES = [1, 2, 3, 4, 5, 6, 8, 10, 12, 15, 19]
