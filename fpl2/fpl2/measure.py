@@ -72,7 +72,8 @@ def neutral_squads(grid: pd.DataFrame, k: int = 12, seed: int = 0,
 
 
 def fixed_squad_score(grid: pd.DataFrame, squads: list, signal: str,
-                      actual: str = "points") -> pd.DataFrame:
+                      actual: str = "points",
+                      captain_score: str | None = None) -> pd.DataFrame:
     """
     Per (squad, gameweek) realised points of the XI and captain this signal
     picks. Path-free: the squad never changes, so nothing forks.
@@ -80,12 +81,20 @@ def fixed_squad_score(grid: pd.DataFrame, squads: list, signal: str,
     Returns one row per (squad_id, gameweek) so a PAIRED comparison is possible
     -- the same squad in the same gameweek under two signals is the matched
     unit, and almost all the between-squad and between-week variance cancels.
+
+    `captain_score` decides the ARMBAND only, leaving XI selection on
+    `signal`. Default None keeps both on `signal`, so every existing caller
+    is unchanged. `optimise.xi_value` has carried this argument since the
+    captain work and its docstring says why -- it was simply never plumbed
+    through to here, so every Metric 1 result measures XI AND ARMBAND
+    together and none of them can say which did the work (S72, O63).
     """
     rows = []
     for si, squad in enumerate(squads):
         held_all = grid[grid[C.PLAYER_KEY].isin(squad)]
         for gw, week in held_all.groupby("gameweek", sort=True):
-            v = optimise.xi_value(week, signal, actual=actual)
+            v = optimise.xi_value(week, signal, actual=actual,
+                                  captain_score=captain_score)
             if np.isfinite(v):
                 rows.append({"squad": si, "gameweek": int(gw), "value": float(v)})
     return pd.DataFrame(rows)
