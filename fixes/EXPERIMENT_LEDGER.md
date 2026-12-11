@@ -7435,6 +7435,128 @@ fixed it.** `run_ceiling_gate.py` had been printing its intent all along.
 
 ---
 
+## G1b — the rebuilt model vs legacy, asked as a two-sided question
+
+*Declared 2026-12-11. **This is NOT a blind pre-registration and must not be
+read as one** -- see "What was blind" below.*
+
+### Why a fresh declaration
+
+G1 (2026-10-20) asks one question: *does the rebuilt model BEAT legacy by
++148?* It is a one-sided superiority test, so it structurally cannot
+distinguish **"worse than legacy"** from **"indistinguishable from legacy"**.
+Both return FAIL.
+
+S16 already noticed this -- *"G1 requires BEATING legacy by +148, a
+deliberately demanding bar, not a finding that we lose"* -- but the gate was
+never reformulated, so every subsequent G1 FAIL has been read as a loss.
+
+The decision G1 actually drives is whether to REPLACE legacy. For that,
+equivalence is a materially different answer from inferiority.
+
+### The threshold, measured first
+
+`fpl2/run_noise_floor.py` on the current engine, 2026-12-11, 8 seeds:
+
+| jitter | sd of cross-season mean | 3 sd = F |
+|---|---:|---:|
+| 0.001 | 15.29 | 46 |
+| **0.01** | **43.74** | **131** |
+| 0.05 | 51.47 | 154 |
+
+**F = 131** at the 1% jitter G1 used. The old bar was 148; R1's measured sd
+was 39-49 and today's 43.74 sits inside it, so the instrument is stable and
+only the constant moved.
+
+Per-season sd at 1% jitter, for any per-season claim (R27: never borrow a
+threshold from another statistic):
+
+| season | sd | 3 sd |
+|---|---:|---:|
+| 2023-24 | 54.12 | 162 |
+| 2024-25 | 115.76 | 347 |
+| 2025-26 | 45.30 | 136 |
+
+### The gate
+
+Decision metric unchanged from G1: season total from
+`fpl2.simulate.simulate_season` under real constraints (GBP 100m, 2/5/5/3,
+max 3 per club, one free transfer, no hits), decisions on the signal, points
+on realised.
+
+**Verdict on the MEAN margin over the three holdout seasons:**
+
+| verdict | condition |
+|---|---|
+| **SUPERIOR** | mean margin > **+131** |
+| **EQUIVALENT** | **abs(mean margin) <= 131** |
+| **INFERIOR** | mean margin < **-131** |
+
+Exhaustive and unambiguous; there is no unclassifiable zone. G1's "wins in
+all three seasons" clause is deliberately NOT a hurdle here -- it is what
+created the two-sided blind spot. Season agreement is recorded descriptively
+as **UNIFORM** (all three same sign) or **MIXED**.
+
+**Decision rule, fixed in advance so the verdict cannot be reinterpreted:**
+SUPERIOR -> adopt the rebuilt model. EQUIVALENT -> **legacy stays on
+incumbency**, and the ledger records that the rebuilt model is not worse.
+INFERIOR -> legacy stays.
+
+**Fixed in advance:** signal under test is `run_g4.py`'s output, identified
+by its O73 stamp and named in the run's own output. Three holdout seasons;
+2026-27 reported ungated. 2023-24's single-prior-season weakness is **NOT**
+grounds for post-hoc exclusion (as G1 said). Spearman, calibration ratio and
+per-position bias reported, not gated. **The gate is not edited after the
+run.**
+
+**Stated limitation:** with three folds this is a noise-floor comparison, not
+a TOST equivalence test -- 2 df gives a uselessly wide interval.
+**"EQUIVALENT" here means "not distinguishable from legacy by this project's
+own instrument", which is a weaker claim than statistical equivalence.**
+
+### What was blind, and what was not
+
+**The margin was ALREADY KNOWN** from O71's re-run (mean -70) before this
+gate was written. Presenting this as pre-registration would be theatre.
+
+What *is* independent: **F was measured from information-free jitter, with no
+knowledge of the margin entering it**, and the verdict is unchanged under the
+old bar (148) and the new (131). The classification does not depend on the
+re-measurement.
+
+The forward value of this declaration is that the three-way rule, the
+thresholds and the decision rule are now fixed for every future run of the
+G1 family -- where they CAN be applied blind.
+
+### RESULT — EQUIVALENT (MIXED), 2026-12-11
+
+Signal under test, from the run's own output:
+`fpl2_xp.pkl: written by run_g4.py at 2026-12-11T13:17:10+00:00`
+
+| season | new | legacy | margin | that season's 3 sd | beyond it? |
+|---|---:|---:|---:|---:|---|
+| 2023-24 | 2009 | 2122 | -113 | 162 | no |
+| 2024-25 | 2020 | 2253 | -233 | 347 | no |
+| 2025-26 | 2045 | 1908 | **+137** | 136 | marginally |
+
+**Mean margin -70, against F = 131. |-70| <= 131 -> EQUIVALENT, MIXED.**
+
+**Not one season is a clear loss.** G1's original -584 in 2024-25 is gone
+entirely; the worst remaining season sits comfortably inside its own floor,
+and the only margin to clear its floor at all is a **win** (2025-26, +137 vs
+136, marginal).
+
+**Decision, per the rule above: LEGACY STAYS, on incumbency.** The rebuilt
+model has NOT earned replacement. What has changed is the recorded reason:
+**it is no longer behind, it is indistinguishable.**
+
+**R99: a one-sided gate converts "we do not know" into "we lost", and the
+project believed that for seven weeks.** G1 returned FAIL on 2026-10-20 at
+mean -359, which WAS beyond the floor and a real loss. The same gate returned
+FAIL today at -70, which is not. Only the reformulation separates them.
+
+---
+
 ---
 
 # Appendix — script index
