@@ -2,15 +2,21 @@
 """
 G4+G5: xG/xA attacking targets and an xGC team model. Logs per season.
 
-The figures this script used to carry as its baseline -- clean-sheet AUC
-0.6036/0.6177/0.6177, a90max 0.289, xp max 5.04 -- were measured 2026-10-20
-by the PREDECESSOR ENGINE. `fpl2` was first committed 2026-10-23 and this
-file entered the repo 2026-10-29, nine days after the numbers annotated in
-it. No Python was ever committed before 2026-10-23, so that engine is gone
-and those figures cannot be reproduced here by any configuration (O70).
+TWO KINDS OF NUMBER ARE ANNOTATED BELOW, AND O69/O70 CONFLATED THEM.
 
-They have been replaced below by values measured on this engine 2026-12-11.
-Do not compare a run of this script to anything dated before 2026-10-23.
+MECHANISM 2's `a90max 0.289, xp max 5.04` are the LEGACY MODEL's values --
+a comparison reference, which is why the label reads "legacy:". They were
+never a baseline this script was meant to reproduce. G4's declared gate is
+that predicted assists/90 max falls to ~0.44 (the sustained xA ceiling 0.315
+scaled by the 1.39 conversion factor) and that xP max drops materially from
+~11. Measured 2026-12-11: a90max 0.473-0.489, xp max 8.50-10.02 -- near the
+0.44 target and well down from ~11. The legacy reference is kept below
+BECAUSE it is the comparison, not because it is a target.
+
+MECHANISM 1's `was 0.6036/0.6177/0.6177` IS a stale baseline, from a run
+predating this engine. `fpl2` was first committed 2026-10-23 and this file
+entered the repo 2026-10-29; no Python was committed before 2026-10-23, so
+that engine is gone (O70). Current values are annotated alongside it.
 """
 import pickle, sys, time
 from pathlib import Path
@@ -33,7 +39,8 @@ def main():
     print(f"[{time.time()-t0:5.0f}s] team fixtures built", flush=True)
 
     print("\nMECHANISM 1 — clean-sheet model on xGC "
-          "(fpl2 2026-12-11: 0.5923/0.6286/0.6246)", flush=True)
+          "(pre-engine was 0.6036/0.6177/0.6177; "
+          "fpl2 2026-12-11: 0.5923/0.6286/0.6246)", flush=True)
     for s in C.HOLDOUT_SEASONS:
         p = team.walk_forward(tf, s).dropna(subset=["conceded"])
         m = team.TeamModel().fit(tf[tf.season < s])
@@ -42,7 +49,8 @@ def main():
               f"  scale {m.scale:.3f}   [{time.time()-t0:5.0f}s]", flush=True)
 
     print("\nMECHANISM 2 — rate tails and xP tail "
-          "(fpl2 2026-12-11: a90max 0.473-0.489, xp max 8.50-10.02)", flush=True)
+          "(legacy: a90max 0.289, xp max 5.04; G4 target a90max ~0.44, "
+          "xp max well below ~11)", flush=True)
     P = rates.RateModel.PREFIX
     res = {}
     for s in C.HOLDOUT_SEASONS:

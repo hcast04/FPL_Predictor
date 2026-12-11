@@ -31,6 +31,19 @@ def understat_frame(panel):
             frames.append(e)
             print(f"    {s}: {int(e.ext_available.sum())}/{len(e)} matched", flush=True)
     out = pd.concat(frames, ignore_index=True) if frames else pd.DataFrame()
+    if out.empty:
+        # O72: every season failed. understat.com serves one "We will come
+        # back soon" page during an outage (M32), so this is a DEAD SOURCE,
+        # not a code fault. Writing the empty frame would be worse than
+        # writing nothing: the `UNDERSTAT_CACHE.exists()` branch above would
+        # return it forever, and C.require would wave it through to all five
+        # consumers because require checks EXISTENCE, not validity.
+        raise RuntimeError(
+            f"no understat priors for any of {SEASONS}: the source returned "
+            f"nothing. understat.com serves a 'We will come back soon' page "
+            f"during an outage (M32), so this is not a code fault. Refusing "
+            f"to write an empty {UNDERSTAT_CACHE.name} -- a present-but-empty "
+            f"artefact defeats C.require (O72). Re-run when the source is up.")
     out.to_pickle(UNDERSTAT_CACHE)
     return out
 
