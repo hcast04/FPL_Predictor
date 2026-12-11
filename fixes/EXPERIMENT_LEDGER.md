@@ -6590,10 +6590,104 @@ Caught only because the row delta was -9,579 where M40 predicts -322. The fix
 for M40 was then applied surgically to a backup instead, verified identical to
 a full rebuild across all 37 columns for 2024-25 before writing.
 
-Not fixed. The rebuild path needs to re-attach the live season, or refuse to
-write a panel missing the current one. Related to the S70 note that a cache
-with no producer ages silently -- this is the same cache with a producer that
-quietly truncates it.
+**FIXED 2026-12-11.** `fpl2/fpl2/data.py`, purely additive (63 lines, 0
+deletions; the first 210 lines are byte-identical):
+
+| added | does |
+|---|---|
+| `live_season()` | the season in progress, from the live cache. Globs `fpl2_live*.pkl` rather than hardcoding `2627`, so next season needs no edit |
+| `load_raw_live()` | `load_raw` plus the season in progress -- **37 call sites hand-roll this concatenation** |
+| `write_panel()` | writes the shared cache, **raising** if the live season is missing |
+
+**The guard is on the WRITE, not the build.** A historical-only panel is a
+legitimate thing to construct -- reproducing an old result, or a negative
+control -- while writing one over the shared cache never is.
+`allow_incomplete=True` says you meant it.
+
+9 tests, negative-controlled: all 9 failed against the unfixed module. The
+refusal names the missing season, and one test asserts the live panel ON DISK
+still carries it, so a future truncation is caught by the suite rather than by
+a row count that happened to disagree.
+
+Related to the S70 note that a cache with no producer ages silently -- this
+was the same cache with a producer that quietly truncated it.
+
+---
+
+## M41 — twelve scripts read the live cache from `/tmp`, which no longer exists
+
+Found while fixing O65. The live-season cache is referenced two ways:
+
+| path | scripts |
+|---|---|
+| `C.cache("fpl2_live2627.pkl")` | 25 |
+| **`/tmp/fpl2_live2627.pkl`** | **12** |
+
+`/tmp/fpl2_live2627.pkl` **does not exist** -- `/tmp` is cleared on reboot --
+so all twelve raise `FileNotFoundError` on their first data load:
+
+`run_captain_squad.py`, `run_captain_rules.py`, `run_captain_floor.py`,
+`run_captain_control.py`, `run_g8.py`, `run_g9.py`, `run_g9_detail.py`,
+`run_g9_xi.py`, `run_g9_sim.py`, `run_ceiling_gate.py`,
+`run_ceiling_minperiods.py`, `diag_new_players.py`.
+
+Confirmed by direct read, not inferred from the path.
+
+**FIXED 2026-12-11 (O67)** -- all twelve repointed at `data.load_raw_live()`.
+Each diff is the intended two-lines-to-one and nothing else, verified file by
+file against a backup; all twelve compile.
+
+**It is NOT sufficient on its own, and the entry should not be read as "the
+twelve now run".** Every one still needs at least one OTHER missing `/tmp`
+artefact:
+
+| missing | needed by | producer |
+|---|---|---|
+| `fpl2_captain_forecasts.pkl` | 4 captain scripts | `run_captain_floor.py` |
+| `fpl2_ext_understat.pkl` | 5 ceiling/g9 scripts | `run_g9.py` and others |
+| `fpl2_xp_2627.pkl`, `fpl2_ext_all.pkl` | `run_g8`, `diag_new_players` | `run_g8.py` |
+| `fpl2_g9_arms.pkl` | `run_g9_detail` | `run_g9_detail.py` |
+
+**Every one has a producer in the repo** and several scripts rebuild their own
+cache when it is absent, so these results are RECOVERABLE -- there is an
+implicit ordering (producer first, consumers after) that nothing documents --
+rather than lost. That corrects this entry's original claim that they "cannot
+currently be reproduced at all". **O68: document or encode that ordering.**
+
+**Proven end to end:** `diag_new_players.py`, one of the self-healing ones,
+now runs to completion in 95s.
+
+### A bug I introduced into the O65 fix, and the tests that covered for it
+
+The first `_live_cache_path()` globbed `fpl2_live*.pkl` and took the last
+alphabetically. Four files match that glob:
+
+```
+fpl2_live2627.pkl        <- the season cache, wanted
+fpl2_live_chip_out.pkl
+fpl2_live_fixtures.pkl
+fpl2_live_proj.pkl       <- what it actually picked
+```
+
+`load_raw_live()` therefore loaded the WRONG frame -- **115,976 rows instead
+of 122,527** -- and `live_season()` still returned `"2026-27"`, because the
+wrong file carries that season too.
+
+**All 9 tests passed over it.** They asserted that the live season was
+PRESENT and never that the RIGHT FILE supplied it. The failure surfaced only
+because the end-to-end proof run crashed inside `walk_forward` on a 0-row team
+frame.
+
+Fixed with a strict `^fpl2_live\d{4}\.pkl$`, the trap documented at the point
+of definition. Three tests added; negative-controlled by restoring the loose
+glob, which fails exactly 2 of them while the other 10 pass -- the
+demonstration that the original suite was blind to it.
+
+**R85: a refactor's test is EQUIVALENCE with what it replaces, not a property
+both versions happen to share.** `load_raw_live()` must be indistinguishable
+from the two lines it was extracted from. That test catches this instantly;
+"does it contain the live season?" never can. Third test-that-cannot-fail
+today, and the only one that shipped inside a fix.
 
 ---
 

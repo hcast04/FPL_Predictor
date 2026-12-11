@@ -12,6 +12,8 @@ Two things this module exists to make impossible:
 """
 from __future__ import annotations
 
+import re
+
 import numpy as np
 import pandas as pd
 
@@ -208,3 +210,78 @@ def sanity_report(panel: pd.DataFrame) -> dict:
         "positions": panel["position"].value_counts().to_dict(),
         "mean_points": round(float(panel["points"].mean()), 4),
     }
+
+
+# --- the season in progress (O65) --------------------------------------------
+# `load_raw` reads the historical CSV, which ends at the last COMPLETE season.
+# The season in PROGRESS reaches the panel only through the FPL API cache that
+# `run_live_chip.py` writes. So `build_panel(load_raw())` returns a panel that
+# looks complete, passes `sanity_report`, and ends in May.
+#
+# It cost 9,267 rows of 2026-27 during the M40 fix, caught only because the row
+# delta was -9,579 where M40 predicted -322. Had those numbers been closer, a
+# panel missing the live season would have gone into the shared cache and every
+# downstream run would have used it without complaint.
+#
+# 37 call sites hand-roll the concatenation below. This is the one place to do
+# it, and `write_panel` is the one place that refuses to truncate it.
+
+# `fpl2_live<YY><YY>.pkl` -- the SEASON cache. The pattern is strict on
+# purpose: a loose `fpl2_live*.pkl` glob also matches `fpl2_live_proj.pkl`,
+# `fpl2_live_chip_out.pkl` and `fpl2_live_fixtures.pkl`, and alphabetical
+# order puts `_proj` LAST. The first version of this function did exactly
+# that and silently loaded the wrong frame -- 115,976 rows instead of
+# 122,527 -- while still reporting the right `live_season()`, because the
+# wrong file carries that season too. Four tests passed over it.
+_LIVE_RE = re.compile(r"^fpl2_live\d{4}\.pkl$")
+
+
+def _live_cache_path():
+    """Newest `fpl2_live<YYYY>.pkl` in the cache, or None. Matched by regex,
+    not hardcoded, so next season's file is picked up without editing this
+    module -- and not by a glob that would catch its neighbours."""
+    files = sorted(f for f in C.CACHE.glob("fpl2_live*.pkl")
+                   if _LIVE_RE.match(f.name))
+    return files[-1] if files else None
+
+
+def live_season() -> str | None:
+    """The season in progress, per the live cache. None if there is no cache."""
+    p = _live_cache_path()
+    if p is None:
+        return None
+    s = pd.read_pickle(p)["season"]
+    return max(s) if len(s) else None
+
+
+def load_raw_live(extended: bool = False) -> pd.DataFrame:
+    """`load_raw` plus the season in progress. Use this to build a panel for
+    anything that touches the current season -- which is every live decision."""
+    base = load_raw(extended=extended)
+    p = _live_cache_path()
+    if p is None:
+        return base
+    return pd.concat([base, pd.read_pickle(p)], ignore_index=True, sort=False)
+
+
+def write_panel(panel: pd.DataFrame, path=None, allow_incomplete: bool = False):
+    """
+    Write the shared panel cache, REFUSING to silently drop the live season.
+
+    The guard is on the write rather than the build because a historical-only
+    panel is a legitimate thing to construct -- reproducing an old result, or
+    a negative control -- while writing one over the shared cache never is.
+    Pass `allow_incomplete=True` to say you meant it.
+    """
+    path = C.cache("fpl2_panel_us.pkl") if path is None else path
+    live = live_season()
+    if live and not allow_incomplete and live not in set(panel["season"]):
+        newest = max(panel["season"]) if len(panel) else "nothing"
+        raise ValueError(
+            f"refusing to write a panel without the live season {live!r}: its "
+            f"newest season is {newest!r}. Build it from `load_raw_live()`, or "
+            f"pass allow_incomplete=True if a historical-only panel is what you "
+            f"actually want."
+        )
+    panel.to_pickle(path)
+    return path

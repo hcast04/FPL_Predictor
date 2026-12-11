@@ -31,8 +31,7 @@ CEIL_SUFFIX = ("_q75", "_sd", "_haul_rate", "_q75_r10")
 
 def main():
     t0 = time.time()
-    raw = pd.concat([data.load_raw(), pd.read_pickle("/tmp/fpl2_live2627.pkl")],
-                    ignore_index=True)
+    raw = data.load_raw_live()   # O67: was /tmp, which /tmp clears on reboot
     panel = data.build_panel(raw); tf = team.team_fixtures(raw)
     ext = pd.read_pickle("/tmp/fpl2_ext_understat.pkl")
     feats, names = features.build(panel, tf)

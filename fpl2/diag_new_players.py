@@ -10,8 +10,7 @@ CACHE = Path("/tmp/fpl2_xp_2627.pkl")
 
 def main():
     t0 = time.time()
-    hist = data.load_raw(); cur = pd.read_pickle("/tmp/fpl2_live2627.pkl")
-    raw = pd.concat([hist, cur], ignore_index=True)
+    raw = data.load_raw_live()   # O67: was /tmp, which /tmp clears on reboot
     panel = data.build_panel(raw); tf = team.team_fixtures(raw)
     if CACHE.exists():
         out = pd.read_pickle(CACHE)
