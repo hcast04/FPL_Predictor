@@ -28,7 +28,7 @@ XP_CACHE = C.cache("fpl2_xp.pkl")
 
 def build_comparison_panels():
     """One panel per season carrying BOTH signals on identical rows."""
-    new_xp = pickle.load(open(XP_CACHE, "rb"))
+    new_xp = pickle.load(open(C.require(XP_CACHE, "run_g4.py"), "rb"))
     base = data.build_panel()
     out = {}
     for season in C.HOLDOUT_SEASONS:

@@ -7185,6 +7185,100 @@ presumption; the git history answered it in one command.
 
 ---
 
+## O71 — which pre-engine results have not been re-run, and what two of them did
+
+O70 found that no Python was committed before 2026-10-23, so results measured
+before then came from an engine that no longer exists. O71 asks which are
+still standing on it.
+
+### The inventory
+
+Parsing all 271 ledger sections rather than counting date mentions:
+
+| | count |
+|---|---:|
+| sections carrying any date | 57 |
+| **pre-engine dates only** | **37** |
+| both pre and post (re-run) | 5 |
+| post-engine only | 15 |
+| no date at all | 214 |
+
+The 37 split: **11 gates** (Part 2b), 12 methodological post-mortems
+(Part 4), 13 open-question findings (Part 5), 1 withdrawn claim (Part 3).
+
+**The gates are the load-bearing set** -- they decide what gets adopted.
+Part 4's are lessons whose value does not depend on exact figures.
+
+| gate | script | status |
+|---|---|---|
+| G1, G2, G4, G8, G9 | yes | re-runnable |
+| G3, G3b, G6, G6b, G7, G10, NEW-PLAYER COLD START | **NONE** | **FROZEN** |
+
+**Seven gates have no implementing code anywhere in the repo** -- `grep`
+returns zero scripts for each. Their implementations were never committed,
+exactly like the engine. Six of the seven are recorded FAILs, which is the
+asymmetric risk: **an idea stays rejected on evidence nobody can re-check.**
+
+### Two gates re-run. Both verdicts held. Both sets of numbers moved a lot.
+
+**G2** (O69): FAIL held at 2/3, but the sign flipped on both honest-prior
+seasons, contradicting the recorded "rejected on its merits" reasoning.
+
+**G1 -- the master gate, re-run 2026-12-11.** This is why the legacy signal
+is still in use.
+
+| season | recorded 2026-10-20 | O71 re-run |
+|---|---:|---:|
+| 2023-24 | -282 | -113 |
+| 2024-25 | -584 | -233 |
+| 2025-26 | **-212** | **+137** |
+| **mean margin** | **-359** | **-70** |
+| seasons won | 0/3 | **1/3** |
+
+**G1 still FAILS** -- it requires 3/3 and a mean above +148, and -70 is not
+close to that. **The legacy signal stays and the gate was not adjusted.**
+
+But the deficit closed by **289 points**, from roughly 2.4x the noise floor
+against to about half of it, and **2025-26 flipped from -212 to a win**.
+2025-26 is precisely the season that HAS `tackles`, `recoveries` and
+`clearances_blocks_interceptions`; the recorded diagnosis blamed the whole
+loss on those being NaN before it. The re-run is consistent with that
+diagnosis and shows M32, M40 and the panel correction materially closed the
+gap the original run measured.
+
+**This does not reopen G1.** It says the rebuilt model is now far closer to
+legacy than the ledger records, and that the next honest test is a fresh
+declaration, not a reinterpretation of this one.
+
+### Still not re-run
+
+**G4, G8, G9** have scripts and have not been re-run. G4's own section is a
+declaration whose RESULT sits elsewhere. That is the next tranche.
+
+### Two defects in the ledger itself
+
+**M19 appears twice** (L397 and L432) with the same title, same numbers
+(0.916/1.006/1.046, -83 pts/season, spearman +0.0011) and lightly reworded
+prose. An editorial duplicate, not two results.
+
+**My own first tally was wrong** and is recorded because it nearly shipped:
+reading a fixed 60 lines past each heading overran into the next section, so
+G6b was reported PASS by picking up G4's verdict. G6b is a FAIL, recorded in
+G7's section. Bounding each section at the next heading fixed it. **A parser
+that silently overruns a boundary produces confident wrong answers** -- the
+same shape as every artefact defect this week.
+
+**R93: a FAIL whose code was never committed is the expensive kind of lost
+result.** A frozen PASS would at least still be in use; a frozen FAIL means a
+possibly-good idea is rejected and cannot be re-tried. Six of the seven
+frozen gates are FAILs.
+
+**R94: re-running a gate is cheap; the two re-run so far both held their
+verdict and both moved their numbers by hundreds of points.** Verdict
+stability is not evidence that the underlying measurement is stable.
+
+---
+
 ---
 
 # Appendix — script index
