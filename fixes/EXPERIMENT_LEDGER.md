@@ -6753,6 +6753,90 @@ change this week's decision.
 
 ---
 
+## S72b / S73b — S72 and S73 re-run on the corrected panel
+
+Both use Metric 1 (`neutral_squads`), the instrument M40 destroyed, so both
+needed re-running. `run_xi_signal.py` and `run_xi_decomp.py` unchanged.
+
+### S72b — every conclusion survives and strengthens
+
+| arm | vs xp, pts/season | t | MDE | seasons |
+|---|---:|---:|---:|---:|
+| shuffle | **-207.0** | -11.75 | 49.3 | 0/8 |
+| price | -69.4 | -8.63 | 22.5 | 0/8 |
+| form3 | -101.4 | -19.03 | 14.9 | 0/8 |
+| minutes3 | -176.4 | -13.03 | 37.9 | 0/8 |
+| hindsight | +530.4 | +38.61 | 38.5 | 8/8 |
+
+**xp - shuffle: +173.9 -> +207.0, t 7.52 -> 11.75.** All three cheap
+heuristics are beaten with every contrast resolvable at 8/8. xp captures
+**28.1%** of the random-to-perfect span; the span is 737 pts/season.
+
+### S73b — the decomposition
+
+| | recorded (corrupted) | corrected |
+|---|---:|---:|
+| combined | +173.9 | **+207.0**, t 11.75, 8/8 |
+| XI alone | +94.0 (54%) | **+121.2 (59%)**, t 11.41, MDE 29.7, 8/8 |
+| armband alone | +74.4 (43%) | **+79.9 (39%)**, t 5.45, MDE 41.1, 8/8 |
+| interaction | +5.5 | +5.8 |
+
+### The ordering: still not resolvable, and now straddling the two bars
+
+```
+(XI effect) - (armband effect) = cap_only - xi_only, paired per squad-gameweek
+
+  mean +41.3 pts/season   se 16.6   t 2.49   MDE 46.4   6/8 seasons
+
+  t-bar at G=8 (|t| > 2.36)  ->  SIGNIFICANT
+  MDE        (|t| > 2.80)    ->  NOT RESOLVABLE
+```
+
+S73's headline -- "the ordering is not resolvable" -- **stands, for a
+completely different reason than when it was written.** Before: t 0.56,
+nowhere near either bar. Now the gap has DOUBLED (+19.6 -> +41.3) and the
+error bar more than HALVED (MDE 97.4 -> 46.4), and it misses the house bar by
+5 points.
+
+**This is the documented inconsistency in our own criteria surfacing on a live
+result.** "Resolvable" is |mean| > 2.8*se, i.e. |t| > 2.8, which is STRICTER
+than the G=8 t-bar of 2.36. A t of 2.49 falls in the window between them. By
+the standard this repo uses, it is not resolved, and it is NOT reported as
+resolved.
+
+Per season, with the two dissenters marked:
+
+| season | gap |
+|---|---:|
+| 2018-19 | +94.1 |
+| 2019-20 | +62.3 |
+| 2020-21 | +15.4 |
+| 2021-22 | **-5.1** |
+| 2022-23 | +84.1 |
+| 2023-24 | +81.3 |
+| 2024-25 | **-35.0** |
+| 2025-26 | +34.2 |
+
+2024-25 going negative agrees with S74b independently: that is the season
+whose ARMBAND effect is the outlier (+179.8), so the armband outweighing the
+XI there is one fact seen twice.
+
+### The caveat that survives all of this
+
+**S72b and S73b still use the free-formation shuffle as their null**, which
+S75 showed hands the null an optimisation worth ~+13.9/season (it may pick the
+formation that best fits its own random draw). These re-runs correct M40, NOT
+that. **S75's pinned-formation figures (+100.0, t 9.35, MDE 29.9, 8/8) remain
+the cleaner measurement of the same quantity.**
+
+**R84: removing noise moves every effect the same way.** M40's correction
+strengthened S72, S73, S75 and the S75 controls without reversing a single
+direction, and shrank every error bar. A defect that flips a sign is a
+different animal from one that adds variance; this was the second kind
+everywhere except 2024-25's Metric 1, where it was the first.
+
+---
+
 ---
 
 # Appendix — script index
