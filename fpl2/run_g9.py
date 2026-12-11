@@ -16,7 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from fpl2 import config as C, data, external, features, model, team   # noqa: E402
 
 SEASONS = list(C.HOLDOUT_SEASONS) + ["2026-27"]
-UNDERSTAT_CACHE = Path("/tmp/fpl2_ext_understat.pkl")
+UNDERSTAT_CACHE = C.cache("fpl2_ext_understat.pkl")
 TARGET = "2026-27"
 
 

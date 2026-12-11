@@ -35,7 +35,7 @@ import numpy as np, pandas as pd
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from fpl2 import config as C, data, measure, optimise, verify        # noqa: E402
 
-SCRATCH = Path(os.environ.get("BAKE_DIR", "/tmp/bakeoff"))
+SCRATCH = C.SCRATCH          # O68: was /tmp/bakeoff, which /tmp clears
 SIGNAL = "m_full_us"
 RULES = ["vice_xp", "vice_avail", "vice_sixty", "vice_mins", "vice_perfect"]
 

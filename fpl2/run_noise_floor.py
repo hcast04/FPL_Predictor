@@ -15,7 +15,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from fpl2 import config as C, data, legacy, noise   # noqa: E402
 
-CACHE = Path("/tmp/fpl2_panels.pkl")
+CACHE = C.cache("fpl2_panels.pkl")
 
 
 def panels():
@@ -39,7 +39,7 @@ def main():
         print(f"  jitter {sig:<6}  smallest believable season-total difference "
               f"(3 sd of the cross-season mean): {d:6.0f} points")
     print(f"\n  elapsed {time.time()-t0:.0f}s")
-    nf.to_csv("/tmp/fpl2_noise_floor.csv", index=False)
+    nf.to_csv(C.cache("fpl2_noise_floor.csv"), index=False)
     print("  written /tmp/fpl2_noise_floor.csv")
 
 

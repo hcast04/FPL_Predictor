@@ -36,7 +36,7 @@ def main():
     t0 = time.time()
     raw = data.load_raw_live()   # O67: was /tmp, which /tmp clears on reboot
     panel = data.build_panel(raw); tf = team.team_fixtures(raw)
-    base_ext = pd.read_pickle("/tmp/fpl2_ext_understat.pkl")
+    base_ext = pd.read_pickle(C.require(C.cache("fpl2_ext_understat.pkl"), "run_g9.py"))
     feats, names = features.build(panel, tf)
     print(f"[{time.time()-t0:4.0f}s] setup done\n", flush=True)
 
@@ -74,7 +74,7 @@ def main():
     print(f"\nGATE: improved in {wins}/4 seasons (need >=3); "
           f"worst season {worst:+.1f} pts (need > -5.0)", flush=True)
     print("  VERDICT:", "PASS" if wins >= 3 and worst > -5.0 else "FAIL", flush=True)
-    pickle.dump(deltas, open("/tmp/fpl2_g9_xi.pkl", "wb"))
+    pickle.dump(deltas, open(C.cache("fpl2_g9_xi.pkl"), "wb"))
     print(f"[{time.time()-t0:4.0f}s] DONE", flush=True)
 
 

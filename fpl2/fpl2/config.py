@@ -23,6 +23,35 @@ def cache(name: str):
     return CACHE / name
 
 
+# Scratch for intermediate experiment artefacts (O68).
+#
+# The 15 bakeoff-family scripts defaulted this to `/tmp/bakeoff`, which /tmp
+# clears on reboot, and NOTHING in the repo ever created the directory -- so
+# on a fresh machine the first write into it failed. Same reasoning as CACHE
+# above: everything belonging to this project belongs inside it. The BAKE_DIR
+# escape hatch is kept, and is now documented by existing.
+SCRATCH = Path(os.environ.get("BAKE_DIR") or (DATA / "scratch"))
+SCRATCH.mkdir(parents=True, exist_ok=True)
+
+
+def require(path, produced_by: str):
+    """
+    Return `path`, or raise a FileNotFoundError that NAMES its producer.
+
+    Intermediate artefacts have an implicit producer-first ordering that
+    nothing documents (O68): `run_captain_squad.py` needs a forecast pickle
+    that only `run_captain_floor.py` writes, and the bare FileNotFoundError
+    you get without this says nothing about which script to run.
+    """
+    p = Path(path)
+    if not p.exists():
+        raise FileNotFoundError(
+            f"{p} is missing. It is produced by `{produced_by}` -- run that "
+            f"first. (Intermediate artefacts are producer-first; see O68.)"
+        )
+    return p
+
+
 # `soccerdata` writes its scrape cache to ~/soccerdata unless SOCCERDATA_DIR
 # says otherwise, which put 223 MB of this project's FBref and Understat
 # pages in the home directory alongside a second copy already inside `data/`.

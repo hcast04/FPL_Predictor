@@ -32,7 +32,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from fpl2 import config as C, measure, simulate                     # noqa: E402
 from run_bakeoff_score import cluster, load, HOLDOUTS                # noqa: E402
 
-SCRATCH = Path(os.environ.get("BAKE_DIR", "/tmp/bakeoff"))
+SCRATCH = C.SCRATCH          # O68: was /tmp/bakeoff, which /tmp clears
 SIGNAL = os.environ.get("OPT_SIGNAL", "m_full_us")
 BASE = 5
 DOSES = [1, 2, 3, 4, 5, 6, 8, 10, 12, 15, 19]

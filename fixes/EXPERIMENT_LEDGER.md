@@ -6931,6 +6931,73 @@ everywhere except 2024-25's Metric 1, where it was the first.
 
 ---
 
+## O68 — the /tmp artefact family: durable, and failures that name their producer
+
+O67 fixed ONE `/tmp` path. Mapping the rest found **18 intermediate artefacts
+under `/tmp`, of which exactly one still existed.** A reboot had taken the
+captain, g8/g9, gate and noise-floor families with it.
+
+### Three distinct defects
+
+**1. The scratch directory.** 15 bakeoff-family scripts had
+
+```python
+SCRATCH = Path(os.environ.get("BAKE_DIR", "/tmp/bakeoff"))
+```
+
+`/tmp/bakeoff` did not exist and **nothing in the repo ever called
+`SCRATCH.mkdir(...)`**, so on a fresh machine the first write failed. The
+`BAKE_DIR` escape hatch was documented nowhere.
+
+Fixed in `config.py`, mirroring the `CACHE` idiom immediately above it --
+which exists because caches were moved out of `$HOME` for the same reason on
+2026-10-29. `SCRATCH` now defaults to `data/scratch`, is created at import,
+and `BAKE_DIR` still overrides. 15 scripts repointed at `C.SCRATCH`.
+
+**2. The artefacts themselves.** 34 literal `"/tmp/fpl2_*.pkl"` references
+across 16 files, moved to `C.cache(...)`. Producer and consumer move together,
+so nothing can go half-migrated. Every changed line is a path swap or an
+added config import, verified file by file against backups.
+
+**3. The ordering was invisible at the point of failure.** `run_captain_squad`
+needs a pickle only `run_captain_floor` writes; without help that is a bare
+`FileNotFoundError` on a path. Added `C.require(path, produced_by)`:
+
+```
+data/cache/fpl2_captain_forecasts.pkl is missing. It is produced by
+`run_captain_floor.py` -- run that first. (Intermediate artefacts are
+producer-first; see O68.)
+```
+
+Wired into **9 call sites**. `run_captain_floor.py` is deliberately NOT
+wired -- it PRODUCES the forecasts and must rebuild them, not raise.
+
+### Still open: two genuine orphans
+
+| artefact | read by | producer |
+|---|---|---|
+| `fpl2_features.pkl` | `run_g4.py`, `run_gate_g2.py` | **NONE in the repo** |
+| `fpl2_featnames.pkl` | `run_g4.py`, `run_gate_g2.py` | **NONE in the repo** |
+
+Nothing writes either. **`run_g4.py` and `run_gate_g2.py` cannot be run at
+all**, and no ordering fixes that -- the producer was never committed, or was
+an ad-hoc command in a past session. They are not wired to `require()`
+because there is no producer to name. **O69.**
+
+19 tests. Negative-controlled: 7 of the first 8 failed against the unfixed
+config (the 8th is O67's regression guard, already green by construction and
+labelled as such).
+
+**R86: an escape hatch nobody documents is not an escape hatch.** `BAKE_DIR`
+had been there all along and would have made every one of these scripts
+survivable. Nothing mentioned it in any README, session note or docstring.
+
+**R87: a default that points outside the project will eventually be cleared.**
+`$HOME` in October, `/tmp` now -- the same defect twice, found both times
+only after data had already been lost.
+
+---
+
 ---
 
 # Appendix — script index

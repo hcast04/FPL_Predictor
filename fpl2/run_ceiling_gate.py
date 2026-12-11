@@ -33,7 +33,7 @@ def main():
     t0 = time.time()
     raw = data.load_raw_live()   # O67: was /tmp, which /tmp clears on reboot
     panel = data.build_panel(raw); tf = team.team_fixtures(raw)
-    ext = pd.read_pickle("/tmp/fpl2_ext_understat.pkl")
+    ext = pd.read_pickle(C.require(C.cache("fpl2_ext_understat.pkl"), "run_g9.py"))
     feats, names = features.build(panel, tf)
     cols = [c for c in ext.columns if c.startswith("ext_")
             and c not in ("ext_match_method", "ext_source", "ext_name",
@@ -100,7 +100,7 @@ def main():
 
     pickle.dump({k: v[["season","gameweek","player_code","position","team","cost",
                        "fixtures","points","xp","xp_raw"]]
-                 for k, v in fc["on"].items()}, open("/tmp/fpl2_xp.pkl", "wb"))
+                 for k, v in fc["on"].items()}, open(C.cache("fpl2_xp.pkl"), "wb"))
     print(f"\n[{time.time()-t0:4.0f}s] wrote /tmp/fpl2_xp.pkl -- run_gate_g1.py "
           f"can now run against the ceiling model", flush=True)
     print("DONE", flush=True)

@@ -42,7 +42,7 @@ def upside_features(panel):
 
 def main():
     t0 = time.time()
-    fc = pickle.load(open("/tmp/fpl2_captain_forecasts.pkl", "rb"))
+    fc = pickle.load(open(C.require(C.cache("fpl2_captain_forecasts.pkl"), "run_captain_floor.py"), "rb"))
     raw = data.load_raw_live()   # O67: was /tmp, which /tmp clears on reboot
     up = upside_features(data.build_panel(raw))
 
@@ -88,7 +88,7 @@ def main():
     print("\n  pctile = fraction of shuffled draws the real rule beats.", flush=True)
     print("  >=97.5% is the one-sided 0.025 bar. Anything at or below 90% means", flush=True)
     print("  scrambled ceilings do the same job and the rule carries no signal.", flush=True)
-    pickle.dump(out, open("/tmp/fpl2_captain_control.pkl", "wb"))
+    pickle.dump(out, open(C.cache("fpl2_captain_control.pkl"), "wb"))
     print(f"[{time.time()-t0:4.0f}s] DONE", flush=True)
 
 
