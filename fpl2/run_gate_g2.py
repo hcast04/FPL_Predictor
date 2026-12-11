@@ -29,6 +29,8 @@ def main():
     raw = data.load_raw()
     tf = team.team_fixtures(raw)
     feats_df, names = features.build_cached(data.build_panel(raw), tf)
+    print(f"  signal under test -- {C.describe(C.cache('fpl2_xp.pkl'))}",
+          flush=True)   # O73: three scripts write this slot
     cached = pickle.load(
         open(C.require(C.cache("fpl2_xp.pkl"), "run_g4.py"), "rb"))
 

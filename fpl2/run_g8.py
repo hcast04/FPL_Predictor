@@ -71,6 +71,7 @@ def main():
                        "fixtures","points","xp","xp_raw"]]
                  for k, v in res.items() if k in C.HOLDOUT_SEASONS},
                 open(C.cache("fpl2_xp.pkl"), "wb"))
+    C.stamp(C.cache("fpl2_xp.pkl"), "run_g8.py")   # O73: the slot is shared
     res["2026-27"].to_pickle(C.cache("fpl2_xp_2627.pkl"))
     print(f"[{time.time()-t0:4.0f}s] done", flush=True)
 
