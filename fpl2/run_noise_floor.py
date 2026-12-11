@@ -40,7 +40,7 @@ def main():
               f"(3 sd of the cross-season mean): {d:6.0f} points")
     print(f"\n  elapsed {time.time()-t0:.0f}s")
     nf.to_csv(C.cache("fpl2_noise_floor.csv"), index=False)
-    print("  written /tmp/fpl2_noise_floor.csv")
+    print(f"  written {C.cache('fpl2_noise_floor.csv')}")
 
 
 if __name__ == "__main__":

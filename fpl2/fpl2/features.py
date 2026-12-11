@@ -492,3 +492,34 @@ def truncation_equivalence(panel: pd.DataFrame, season: str, gameweek: int,
                          for f in feats],
         "n_rows": len(common)})
     return out.sort_values("max_abs_diff", ascending=False).reset_index(drop=True)
+
+
+def build_cached(panel: pd.DataFrame, fixtures: pd.DataFrame | None = None,
+                 rebuild: bool = False) -> tuple[pd.DataFrame, list[str]]:
+    """
+    `build`, memoised to `fpl2_features.pkl` / `fpl2_featnames.pkl` (O69).
+
+    Those two files were READ by `run_g4.py` and `run_gate_g2.py` and WRITTEN
+    by nothing in the repo -- an ad-hoc command in some past session. When
+    /tmp was cleared both scripts became unrunnable, and no producer-first
+    ordering fixes that, because there was no producer.
+
+    They are not a missing cache: they are exactly what `build` returns, which
+    is called 64 times elsewhere. This makes that explicit and writes it where
+    the consumers look.
+
+    The recipe is INFERRED from how the frame is consumed, not recovered, so
+    figures from those scripts may not reproduce the ones recorded before the
+    artefact was lost. Pass `rebuild=True` to force a fresh build.
+    """
+    import pickle
+
+    fp, nf = C.cache("fpl2_features.pkl"), C.cache("fpl2_featnames.pkl")
+    if not rebuild and fp.exists() and nf.exists():
+        with open(nf, "rb") as fh:
+            return pd.read_pickle(fp), pickle.load(fh)
+    feats, names = build(panel, fixtures)
+    feats.to_pickle(fp)
+    with open(nf, "wb") as fh:
+        pickle.dump(names, fh)
+    return feats, names

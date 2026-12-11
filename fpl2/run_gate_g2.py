@@ -17,16 +17,20 @@ import numpy as np
 import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from fpl2 import config as C, data, model, reliability, team   # noqa: E402
+from fpl2 import config as C, data, features, model, reliability, team   # noqa: E402
 
 PRIOR_OF = {"2024-25": "2023-24", "2025-26": "2024-25"}   # 2023-24 has no honest prior
 
 
 def main():
-    feats_df = pd.read_pickle(C.cache("fpl2_features.pkl"))
-    names = pickle.load(open(C.cache("fpl2_featnames.pkl"), "rb"))
-    tf = team.team_fixtures(data.load_raw())
-    cached = pickle.load(open(C.cache("fpl2_xp.pkl"), "rb"))
+    # O69: see `features.build_cached` -- these two artefacts had no producer
+    # in the repo, and the recipe here is INFERRED from how the frame is
+    # consumed rather than recovered.
+    raw = data.load_raw()
+    tf = team.team_fixtures(raw)
+    feats_df, names = features.build_cached(data.build_panel(raw), tf)
+    cached = pickle.load(
+        open(C.require(C.cache("fpl2_xp.pkl"), "run_g4.py"), "rb"))
 
     rows = []
     adjusted = {}
