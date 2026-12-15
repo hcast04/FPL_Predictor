@@ -7742,6 +7742,169 @@ measured policy answers that. Do not re-litigate whether to play them.
 
 ---
 
+## S76 — the GW15 live forecast, scored against what happened
+
+The first calibration check of the rebuilt model on a REAL gameweek, scored
+after the fact. Measured 2026-12-15, after GW15 reached `finished=True,
+data_checked=True`.
+
+**The forecast is genuinely ex-ante.** `fpl2_live_proj.pkl` was written
+2026-12-11 08:23; the GW15 deadline was 2026-12-12 13:30 UTC. 679 of 679
+projected players joined to the FPL element list, all 679 with a GW15
+fixture. Nothing was refitted to score it.
+
+### Headline
+
+| | |
+|---|---:|
+| sum xp | 761.2 |
+| sum actual | 924.0 |
+| **ratio xp/actual** | **0.824** |
+| spearman | **0.6793** |
+| pearson | 0.5224 |
+| MAE | 1.150 |
+| RMSE | 2.264 |
+
+**Ranking is in band.** The holdout spearman for this engine is 0.674 /
+0.661 / 0.709 (the G1-era three-season figures), and the best recorded is
+0.7074. A live 0.6793 sits inside that range. This is the measurement that
+matters most and it is unremarkable, which is the point.
+
+**The level looks broken and is not.** 0.824 against a holdout season ratio
+of 0.991 reads as an 18% under-prediction. It is not one.
+
+### The gap is appearance probability, not scoring
+
+| cohort | n | sum xp | actual | ratio |
+|---|---:|---:|---:|---:|
+| played 60+ min | 206 | 495.7 | 795 | 0.62 |
+| played 1-59 | 97 | 132.1 | 129 | **1.02** |
+| **did not play** | **376** | **133.4** | **0** | -- |
+
+376 players carried 133.4 points of appearance probability and returned
+nothing. That is not an error; it is what an expectation over 679 players is
+supposed to do. Nobody knew which 376.
+
+The minutes model called the aggregate almost exactly:
+
+| | |
+|---|---:|
+| predicted starters (sum p_start) | 204 |
+| actual players with 60+ minutes | **206** |
+| sum expected minutes | 17,489 |
+| sum actual minutes | 19,728 |
+| spearman(expected_minutes, minutes) | 0.7802 |
+
+And with the minutes dilution removed -- each 60+ player's xp rescaled to 90
+minutes -- the scoring model lands at **ratio 1.016**.
+
+**CAVEAT, and it is not a small one.** That 1.016 conditions on an OUTCOME
+(who turned out to play). It is a sanity check, not a calibration
+measurement, and it cannot be promoted to one. What it does establish is
+that the 0.824 is an artefact of comparing an expectation to a realisation,
+and not evidence of a defect in the points model.
+
+### Calibration by xp decile
+
+| decile | n | mean xp | mean actual | exp min | act min |
+|---:|---:|---:|---:|---:|---:|
+| 1-4 | 272 | 0.00-0.12 | 0.00-0.07 | 0.2-1.7 | 0.0-1.7 |
+| 5 | 68 | 0.41 | 0.50 | 4.7 | 12.4 |
+| 6 | 67 | 1.00 | 1.52 | 17.1 | 25.9 |
+| 7 | 68 | 1.45 | 2.29 | 33.3 | 44.6 |
+| 8 | 68 | 2.08 | 2.09 | 53.5 | 58.8 |
+| 9 | 68 | 2.64 | 3.21 | 68.6 | 67.8 |
+| 10 | 68 | 3.43 | 3.91 | 77.3 | 79.1 |
+
+The under-prediction is concentrated in deciles 5-7 -- rotation-risk players
+who were given 17-33 expected minutes and played 26-45. The top two deciles,
+which are the ones a squad is actually built from, are within 0.5 points.
+
+### Where the top end landed
+
+Top 15 by xp returned **59 actual against 63.3 xp** -- the model's best
+picks delivered roughly what was promised in aggregate, with enormous
+individual spread (Gross 3.90 -> 10, Rushworth 3.92 -> -1).
+
+The week's actual top scorers were largely invisible to it:
+
+| player | xp | xp rank | actual | minutes |
+|---|---:|---:|---:|---:|
+| N.Jackson | 3.51 | 24 | **20** | 90 |
+| Ødegaard | 3.07 | 46 | **15** | 90 |
+| Alysson | 2.01 | 185 | 13 | 15 |
+| Fernandez-Pardo | 0.76 | 333 | 13 | 75 |
+| Ndoye | 1.10 | 294 | 13 | 69 |
+
+A 15-minute substitute scoring 13 is not a forecastable event, and no part
+of this project claims otherwise. **Haaland was the model's number one at
+5.47 and the number one in the game; he returned 6.**
+
+### The live squad
+
+User's 15 scored **76 against a GW average of 55**. Squad xp 51.97 vs 84
+actual; XI xp 41.55 vs 70. Within-squad spearman 0.319 -- weak, but n = 15
+is far below anything this project would read.
+
+Decision-level outcomes, re-optimised rather than eyeballed: the
+Muharemovic -> Thiaw transfer was worth **+7** (counterfactual squad, its own
+xp-optimal XI and captain: 69). Perfect hindsight from the same 15 was 101.
+
+### What is NOT established here
+
+**n = 1 gameweek.** There is no null for a single-week calibration ratio,
+and borrowing one from the season-level 0.991 would be R27 exactly. The
+spearman comparison against the holdout band is the only claim here with a
+reference behind it; everything else is description.
+
+A season-long regret decomposition was also computed and is recorded for
+future reference WITHOUT interpretation: over GW1-15, XI-selection regret
+121 (8.1/gw), captaincy regret 134 (8.9/gw), bench points 182 (12.1/gw),
+perfect-hindsight season total 1027 against 772 actual. **The captain was
+the squad's top scorer 0 times in 15 and the XI was optimal 0 times in 15.**
+Those last two look alarming and mean nothing without a null -- no process,
+however good, hits them often. Measuring what regret a well-calibrated
+process generates is a real experiment (a shuffle null over the regret
+statistic) and has not been run.
+
+### Reproducing this, and the window in which it is possible
+
+`fpl2/run_gw_review.py [gameweek]`. It refits nothing: it scores the
+projection that is ON DISK against the FPL live endpoint, and refuses to run
+on a gameweek that is not `finished and data_checked` (on 2026-12-14 GW15
+read average 50 and GW rank 804,836, and settled at 55 and 1,319,288 once
+the Monday fixture finished -- scoring a provisional week compares your
+final total against everyone else's partial one).
+
+Every figure above was reproduced by that script from the GW15 projection.
+
+**THE LIMIT, AND IT IS THE O70 FAILURE MODE AGAIN.**
+`run_live_project.py` writes `fpl2_live_proj.pkl` -- a single slot, which it
+OVERWRITES. The ex-ante GW15 forecast survived only because a backup had
+been taken before the GW16 rebuild; by the time this entry was written the
+cache held GW16-19 and the script's own guard refused the run:
+
+```
+the projection on disk covers GW[16, 17, 18, 19], not GW15 ... the ex-ante
+forecast for GW15 is gone ... Nothing here can be reconstructed after the
+fact (O70).
+```
+
+So this review can only ever run **between a gameweek finishing and the next
+projection rebuild** -- and the planner is normally run first. Archiving each
+projection per gameweek would close it. NOT DONE, flagged here so the next
+missed review is not a surprise.
+
+**R102: an expectation summed over a population is not comparable to the
+points that population scored.** 679 players carried 761 xp and 303 of them
+played; the 376 who did not took 133 points of probability mass with them
+and the ratio read 0.824. The comparison is only meaningful conditional on
+appearance, and conditioning on appearance uses the outcome. Report the
+ranking statistic, which has a reference, and decompose the level before
+calling it a defect.
+
+---
+
 # Appendix — script index
 
 | Script | Answers |
@@ -7801,3 +7964,4 @@ measured policy answers that. Do not re-litigate whether to play them.
 | `fpl2/run_xi_decomp.py` | How much of S72 was the XI and how much the armband? (S73, O63) |
 | `fpl2/run_2425.py` | Does removing Salah restore XI selection in 2024-25? (S74, S74b) |
 | `fpl2/run_formation.py` | Formation vs selection: what actually breaks 2024-25 (S75, M40) |
+| `fpl2/run_gw_review.py` | Score a finished gameweek's live forecast against what happened (S76, R102) |

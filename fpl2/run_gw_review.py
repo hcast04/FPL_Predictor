@@ -1,0 +1,219 @@
+#!/usr/bin/env python3
+"""
+Score a FINISHED gameweek's live forecast against what actually happened.
+
+S76. The forecast must be the one that was on disk BEFORE the deadline --
+`fpl2_live_proj.pkl`, written by `run_live_project.py`. This script refits
+nothing; if the projection has since been rebuilt for a later week, the
+gameweek asked for will simply be absent and the run stops.
+
+O70/R91 is why this file exists at all: a result is only as durable as the
+code that produced it, and the first version of this measurement lived in a
+scratchpad that a reboot would clear.
+
+WHY THE RATIO IS NOT THE HEADLINE (R102). `sum(xp)` runs over every player
+with a fixture, most of whom do not play. In GW15 2026-27, 376 of 679
+carried 133 points of appearance probability and returned nothing, and the
+population ratio read 0.824 against a holdout season ratio of 0.991. That is
+not an 18% under-prediction; it is an expectation being compared to a
+realisation. The cohort split below is the honest decomposition, and the
+spearman -- which has a holdout reference band of 0.661-0.709 -- is the
+statistic to read first.
+
+    FPL_ENTRY=<id> python fpl2/run_gw_review.py [gameweek]
+
+With no gameweek, reviews the last one marked `finished and data_checked`.
+Without FPL_ENTRY the population section still runs; the squad section is
+skipped.
+"""
+from __future__ import annotations
+
+import json
+import os
+import sys
+import urllib.request
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from fpl2 import config as C  # noqa: E402
+
+API = "https://fantasy.premierleague.com/api"
+HDR = {"User-Agent": "Mozilla/5.0"}
+ENTRY = int(os.environ.get("FPL_ENTRY") or 0)   # export FPL_ENTRY=<your team id>
+POS = {1: "GK", 2: "DEF", 3: "MID", 4: "FWD"}
+
+# The engine's own holdout figures, for the only comparison here with a
+# reference behind it. Spearman: the G1-era three-season run. Calibration:
+# `fpl2_extended.pkl`, arm `base`.
+HOLDOUT_SPEARMAN = (0.661, 0.709)
+HOLDOUT_CALIB = (0.929, 1.002)
+
+
+def get(u):
+    return json.load(urllib.request.urlopen(
+        urllib.request.Request(u, headers=HDR), timeout=60))
+
+
+def resolve_gw(boot, argv) -> int:
+    if len(argv) > 1:
+        return int(argv[1])
+    done = [e["id"] for e in boot["events"]
+            if e.get("finished") and e.get("data_checked")]
+    if not done:
+        raise SystemExit("no gameweek is finished and data_checked yet")
+    return max(done)
+
+
+def main():
+    boot = get(f"{API}/bootstrap-static/")
+    gw = resolve_gw(boot, sys.argv)
+    ev = next(e for e in boot["events"] if e["id"] == gw)
+    if not (ev.get("finished") and ev.get("data_checked")):
+        # Bonus lands days after the football. Scoring a provisional week
+        # silently compares your final score against everyone else's partial
+        # one: on 2026-12-14 GW15 read average 50 and GW rank 804,836, and
+        # settled at 55 and 1,319,288 once the Monday fixture finished.
+        raise SystemExit(
+            f"GW{gw} is finished={ev.get('finished')} "
+            f"data_checked={ev.get('data_checked')} -- not final, refusing "
+            f"to score it. Bonus and the last fixtures are still outstanding.")
+
+    proj_path = C.require(C.cache("fpl2_live_proj.pkl"), "run_live_project.py")
+    proj = pd.read_pickle(proj_path)
+    pr = proj[proj.gameweek.eq(gw)]
+    if pr.empty:
+        have = sorted(int(g) for g in proj.gameweek.unique())
+        raise SystemExit(
+            f"the projection on disk covers GW{have}, not GW{gw}. It has "
+            f"been rebuilt for a later week and the ex-ante forecast for "
+            f"GW{gw} is gone -- `run_live_project.py` OVERWRITES the single "
+            f"slot, so this review only runs between a gameweek finishing "
+            f"and the next rebuild. Nothing here can be reconstructed after "
+            f"the fact (O70).")
+    meta = C.provenance(proj_path) or {}
+    print(f"GW{gw} review  |  {C.describe(proj_path)}")
+    print(f"  information through GW{meta.get('information_through', '?')}"
+          f"  (O74)\n")
+
+    live = get(f"{API}/event/{gw}/live/")["elements"]
+    act = pd.DataFrame([{"id": e["id"],
+                         "actual": e["stats"]["total_points"],
+                         "minutes": e["stats"]["minutes"]} for e in live])
+    el = pd.DataFrame([{"id": e["id"], "code": e["code"],
+                        "name": e["web_name"], "etype": e["element_type"],
+                        "team": e["team"]} for e in boot["elements"]])
+    teams = {t["id"]: t["short_name"] for t in boot["teams"]}
+    el = el.merge(act, on="id", how="left")
+    el["pos"] = el.etype.map(POS)
+    el["club"] = el.team.map(teams)
+
+    cols = ["player_code", "xp", "n_fixtures", "expected_minutes", "p_start"]
+    f = el.merge(pr[cols], left_on="code", right_on="player_code", how="inner")
+    f = f[f.n_fixtures > 0].copy()
+    print(f"{len(f)} players with a GW{gw} fixture\n")
+
+    # --- population -------------------------------------------------------
+    ratio = f.xp.sum() / f.actual.sum()
+    sp = f.xp.corr(f.actual, method="spearman")
+    print("=" * 66)
+    print("POPULATION")
+    print("=" * 66)
+    print(f"  sum xp          {f.xp.sum():8.1f}")
+    print(f"  sum actual      {f.actual.sum():8.1f}")
+    print(f"  ratio           {ratio:8.3f}   <- NOT a defect on its own, R102")
+    print(f"  spearman        {sp:8.4f}   holdout band "
+          f"{HOLDOUT_SPEARMAN[0]:.3f}-{HOLDOUT_SPEARMAN[1]:.3f}  "
+          f"{'IN BAND' if HOLDOUT_SPEARMAN[0] <= sp <= HOLDOUT_SPEARMAN[1] else 'OUTSIDE'}")
+    print(f"  MAE             {(f.xp - f.actual).abs().mean():8.3f}")
+    print(f"  RMSE            {np.sqrt(((f.xp - f.actual) ** 2).mean()):8.3f}")
+
+    print("\n  cohort split -- where the level gap lives:")
+    print(f"  {'cohort':<14}{'n':>5}{'sum xp':>10}{'actual':>9}{'ratio':>8}")
+    for lab, sub in (("played 60+", f[f.minutes >= 60]),
+                     ("played 1-59", f[(f.minutes > 0) & (f.minutes < 60)]),
+                     ("did not play", f[f.minutes == 0])):
+        r = f"{sub.xp.sum() / sub.actual.sum():8.3f}" if sub.actual.sum() else "      --"
+        print(f"  {lab:<14}{len(sub):>5}{sub.xp.sum():>10.1f}"
+              f"{sub.actual.sum():>9.0f}{r}")
+
+    s = f[f.minutes >= 60]
+    at90 = (s.xp / s.expected_minutes.clip(lower=1) * 90).sum()
+    print(f"\n  minutes model: predicted {f.p_start.sum():.0f} starters, "
+          f"{(f.minutes >= 60).sum()} played 60+")
+    print(f"  spearman(expected_minutes, minutes) = "
+          f"{f.expected_minutes.corr(f.minutes, method='spearman'):.4f}")
+    print(f"  60+ cohort, xp rescaled to 90 min: {at90:.1f} vs {s.actual.sum():.0f}"
+          f"  ratio {at90 / s.actual.sum():.3f}")
+    print("    ^ CONDITIONS ON AN OUTCOME (who played). A sanity check that "
+          "the level\n      gap is appearance mass, NOT a calibration "
+          "measurement. Do not quote it\n      as one.")
+
+    f["dec"] = pd.qcut(f.xp.rank(method="first"), 10, labels=False) + 1
+    g = f.groupby("dec").agg(n=("xp", "size"), xp=("xp", "mean"),
+                             actual=("actual", "mean"),
+                             exp_min=("expected_minutes", "mean"),
+                             act_min=("minutes", "mean"))
+    print("\n  by xp decile:")
+    print(g.round(2).to_string())
+
+    print("\n  top 15 by xp:")
+    t = f.nlargest(15, "xp")[["name", "pos", "club", "xp", "actual", "minutes"]]
+    print(t.to_string(index=False, float_format=lambda x: f"{x:6.2f}"))
+    print(f"    sum xp {t.xp.sum():.1f} vs actual {t.actual.sum():.0f}")
+
+    print("\n  top 10 actual scorers, and where the model ranked them:")
+    b = f.nlargest(10, "actual")[["name", "pos", "club", "xp", "actual", "minutes"]]
+    b["xp_rank"] = [int((f.xp > v).sum()) + 1 for v in b.xp]
+    print(b.to_string(index=False, float_format=lambda x: f"{x:6.2f}"))
+
+    # --- the live squad ---------------------------------------------------
+    if not ENTRY:
+        print("\n(no FPL_ENTRY set -- squad section skipped)")
+        return
+    pk = get(f"{API}/entry/{ENTRY}/event/{gw}/picks/")
+    mult = {p["element"]: p["multiplier"] for p in pk["picks"]}
+    sq = f[f.id.isin(mult)].copy()
+    sq["mult"] = sq.id.map(mult)
+    sq["role"] = np.where(sq.mult >= 2, "CAPT",
+                          np.where(sq.mult == 1, "XI", "BENCH"))
+    sq = sq.sort_values(["role", "xp"], ascending=[True, False])
+    print("\n" + "=" * 66)
+    print(f"YOUR SQUAD -- scored {pk['entry_history']['points']} "
+          f"vs a GW average of {ev['average_entry_score']}")
+    print("=" * 66)
+    out = sq[["name", "pos", "club", "role", "xp", "actual", "minutes"]].copy()
+    out["err"] = out.actual - out.xp
+    print(out.to_string(index=False, float_format=lambda x: f"{x:6.2f}"))
+    xi = sq[sq.mult > 0]
+    print(f"\n  squad15 xp {sq.xp.sum():6.2f} vs actual {sq.actual.sum():.0f}")
+    print(f"  XI      xp {xi.xp.sum():6.2f} vs actual {xi.actual.sum():.0f}")
+    print(f"  within-squad spearman {sq.xp.corr(sq.actual, method='spearman'):.3f}"
+          f"   <- n=15, below anything this project reads")
+
+    best = None
+    for nd in range(3, 6):
+        for nm in range(2, 6):
+            nf = 10 - nd - nm
+            if not 1 <= nf <= 3:
+                continue
+            sel = pd.concat([sq[sq.pos == "GK"].nlargest(1, "actual"),
+                             sq[sq.pos == "DEF"].nlargest(nd, "actual"),
+                             sq[sq.pos == "MID"].nlargest(nm, "actual"),
+                             sq[sq.pos == "FWD"].nlargest(nf, "actual")])
+            if len(sel) != 11:
+                continue
+            tot = sel.actual.sum() + sel.actual.max()
+            if best is None or tot > best[0]:
+                best = (tot, f"{nd}-{nm}-{nf}")
+    if best:
+        print(f"\n  perfect hindsight from these 15: {best[0]:.0f} ({best[1]})")
+        print("    ^ hindsight has NO null attached. It is not a verdict on "
+              "the decisions,\n      and this project does not have the "
+              "shuffle control that would make it one.")
+
+
+if __name__ == "__main__":
+    main()
