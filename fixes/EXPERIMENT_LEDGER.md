@@ -7559,6 +7559,189 @@ FAIL today at -70, which is not. Only the reformulation separates them.
 
 ---
 
+## O74 — a label that described a different artefact
+
+`plan_gw.py` printed, over the GW16 plan:
+
+```
+forecast: GW16 projection (683 players, from GW14 information)
+```
+
+The forecast was built through **GW15**. The projection run says so in its
+own lag check -- `GW16 row = mean(GW13..GW15)` -- and the live panel it was
+fitted on holds GW1-15.
+
+The label came from `out.gameweek.max()`, where `out` is
+`fpl2_live_chip_out.pkl` -- **the chip pickle, which the projection branch
+never reads**. `out` is loaded at the top of `main()` for one purpose: the
+fallback used when no projection exists for the target week. In the branch
+that actually ran, it contributed nothing but this label.
+
+So the number was not stale by accident. It was never a description of the
+thing it was attached to. It happened to be right on 2026-12-11, when the
+chip pickle and the projection had been written four minutes apart; it went
+wrong on 2026-12-15 because the projection was rebuilt and the chip pickle
+was not.
+
+### Why this is the O73 defect again
+
+O73: a shared slot that did not say which model was in it. O74: a forecast
+whose freshness was read off a sibling file. Both are the same failure --
+**a fact about an artefact kept somewhere other than on that artefact** --
+and both are only visible when the two drift apart. The window in which
+this one was wrong and the plan was fine is exactly the window in which the
+label mattered.
+
+It is also the near-miss class of O71: had the projection been missing, the
+fallback branch would have fired with a loud warning and the label would
+have been correct. The quiet path was the broken one.
+
+### The fix
+
+`C.stamp(path, produced_by, **facts)` -- additive. Existing callers pass no
+facts and write a byte-identical sidecar. Facts may not overwrite
+`produced_by` or `written`.
+
+`run_live_project.py` now stamps the projection with
+`information_through`, `decides` and `horizon`. `plan_gw.information_label`
+reads it back.
+
+An **unstamped** projection reports `information cut UNRECORDED`, not a
+guess. `target - 1` was considered and rejected: it is right exactly when
+nothing has gone wrong, which is the one case where the label is not
+needed. A guess that is correct whenever it does not matter is the same
+defect wearing a better disguise.
+
+### Verification
+
+Symptom-level, on the real cache:
+
+```
+OLD  out.gameweek.max()        ->  from GW14 information
+NEW  information_label(proj)   ->  from GW15 information
+TRUTH live panel max gameweek  ->  GW15
+TRUTH projection covers        ->  GW[16, 17, 18, 19]
+```
+
+The planner was re-run after the fix and is **byte-identical below the
+label line**, so no decision moved. The projection was regenerated twice and
+reproduced to 2dp on all four gameweeks' top-five, which is also a
+determinism check the project did not previously have on the live path.
+
+9 tests in `fpl2/tests/test_label_provenance.py`, including a regression
+that plants a stale GW13-14 chip pickle in the cache and asserts the label
+still reads 15. Suite 277 -> **286, all green**.
+
+**Negative control, and its limit.** With the pre-fix `config.py` and
+`plan_gw.py` restored, 8 of 9 fail; the 9th is the backward-compatibility
+test, which must pass both ways and does. But most of those failures are
+`AttributeError` / `TypeError` -- the API did not exist yet -- not
+wrong-value assertions. **That is a weak control** and is recorded as such.
+The symptom-level comparison above is the actual evidence that the old
+expression was wrong; the suite is only a guard against its return. Both
+touched files verified md5-identical after restoration.
+
+**R100: a fact about an artefact belongs ON that artefact.** Freshness,
+provenance, which model, which information cut -- if a consumer has to
+infer it from a sibling file, it will be right until the two files are
+written at different times, and the moment they diverge is the moment the
+fact was worth having. O73 and O74 are the same defect found twice in four
+days in two different places. `C.stamp(..., **facts)` is the place to put
+it.
+
+---
+
+## O75 — three chips, four gameweeks, and two of them have no target
+
+Position at the GW16 2026-27 deadline, recorded before the fact so it can be
+checked afterwards.
+
+| chip | window | status |
+|---|---|---|
+| wildcard #1 | GW2-19 | **played GW9** |
+| freehit #1 | GW2-19 | unused |
+| bboost #1 | GW1-19 | unused |
+| 3xc #1 | GW1-19 | unused |
+
+Last usable deadline **GW19, 2027-01-01 18:30 UTC**. The second set unlocks
+at GW20. This is the one place the project's strongest finding applies:
+S50 put chips at **+119.8 pts/season, t 3.04, p 0.019, CI [+27, +213],
+7/8 seasons** -- confirmed on eight seasons, an order of magnitude above
+every other lever measured.
+
+### The window has no blanks and no doubles
+
+Checked per gameweek against the published fixture list, counting teams
+ABSENT rather than teams with zero fixtures (the S65 trap):
+
+| GW | fixtures | blanks | doubles |
+|---|---:|---:|---:|
+| 16 | 10 | 0 | 0 |
+| 17 | 10 | 0 | 0 |
+| 18 | 10 | 0 | 0 |
+| 19 | 10 | 0 | 0 |
+
+That is decisive for two of the three:
+
+- **Free hit.** S65 measured the payoff as a function of blanks: 24-30 pts
+  at 4+, 13.3 at 3, and **-2.0 +/- 12.5 at zero**. There is nothing to
+  recover. S65 also found the first-half free hit expires unused in about
+  half of seasons; 2026-27 is one of them. **Letting it expire is the
+  measured-normal outcome, not a failure.**
+- **Triple captain.** With no double gameweek it is a third copy of one
+  fixture -- Haaland at 5.47 xp.
+
+### What the measured policy says
+
+`run_live_chip.py`, post-M36, with the `warm_up` replay -- so this is the
+policy S50 measured, not the live path that fired on any positive benefit.
+Bars read out of the closure rather than taken on trust:
+
+| chip | bar (best seen GW1-8) | benefit at GW16 | fires |
+|---|---:|---:|---|
+| **bboost** | 12.04 | **12.71** | **yes, +0.67** |
+| 3xc | 6.94 | 5.47 | no |
+| freehit | 9.46 | below | no |
+
+**Policy says bboost at GW16.** The bench is unusually rich because
+Trafford projects 4.43 -- 4th in the game this week -- and cannot start
+behind Verbruggen at 4.53. A bench boost is the only way to field both.
+
+### The forcing rule decides the rest
+
+`forced = left <= len(chips whose window ends here)`, with `left` the
+gameweeks remaining in the window:
+
+| at | chips left | gameweeks left | forced? |
+|---|---:|---:|---|
+| GW16 | 3 | 4 | no |
+| GW17 (if nothing played) | 3 | 3 | **yes** |
+| GW17 (if bboost played) | 2 | 3 | no |
+| GW18 (if bboost played) | 2 | 2 | **yes** |
+
+So **all three chips will be spent in GW16-19 whatever happens** -- the
+rule will not let them expire. The only live decision is ordering, and
+playing bboost now buys one more week of discretion.
+
+### Caveats on the record
+
+**+0.67 xp is thin.** The bar is the best bench of GW1-8, not a decisive
+benchmark, and S23 is explicit that the chip POLICY captures only 24% of the
+hindsight ceiling with a margin inside the 148-point floor. The direction
+(play the chips) is confirmed; the week-level precision is not.
+
+**Understat is 7 gameweeks stale** (panel GW15, Understat GW8, 50.4%
+coverage) and has been since the 2026-11-05 outage (M32). S70 priced a
+frozen Understat at +5.9/season, t 1.67, below an MDE of 10.0 -- not
+detectably costly, but it is a known hole underneath this forecast.
+
+**R101: a chip window with no blanks and no doubles is a schedule, not a
+decision.** Once the forcing rule outnumbers the gameweeks, every remaining
+chip is spent regardless; the only question left is ordering, and the
+measured policy answers that. Do not re-litigate whether to play them.
+
+---
+
 # Appendix — script index
 
 | Script | Answers |

@@ -72,6 +72,31 @@ def last_played(boot, get_fn) -> int:
 
 
 
+def information_label(proj_path) -> str:
+    """
+    How far the forecast in `proj_path` could see, read OFF that forecast.
+
+    O74. This label used to be `f"from GW{out.gameweek.max()} information"`,
+    where `out` is the CHIP pickle -- a different artefact, which the
+    projection branch never touches. On 2026-12-15 the planner printed "from
+    GW14 information" over a forecast built through GW15, because
+    `fpl2_live_chip_out.pkl` had not been rewritten in four days. The number
+    was not wrong by accident; it was never a description of the thing it
+    was attached to.
+
+    So the information cut is now stamped on the projection by its producer
+    (`run_live_project.py`) and read back here. An UNSTAMPED projection
+    reports that it is unstamped: an unknown cut is not the same as a cut of
+    GW14, and guessing `target - 1` would reintroduce the same defect in a
+    quieter form -- it would be right exactly when nothing had gone wrong.
+    """
+    cut = (C.provenance(proj_path) or {}).get("information_through")
+    if cut is None:
+        return ("information cut UNRECORDED -- re-run run_live_project.py "
+                "to stamp it (O74)")
+    return f"from GW{int(cut)} information"
+
+
 def main():
     out = pd.read_pickle(C.cache("fpl2_live_chip_out.pkl"))
     boot = get(f"{API}/bootstrap-static/")
@@ -114,7 +139,7 @@ def main():
     else:
         xp = pr.groupby("player_code", as_index=False).agg(xp=("xp", "mean"))
         print(f"forecast: GW{target} projection "
-              f"({len(xp):,} players, from GW{int(out.gameweek.max())} information)\n")
+              f"({len(xp):,} players, {information_label(proj_path)})\n")
     pool = el.merge(xp, left_on="code", right_on="player_code", how="inner")
     pool = pool.drop(columns=["code"]).reset_index(drop=True)
     avail = pool[pool.status.eq("a") &

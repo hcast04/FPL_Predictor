@@ -34,9 +34,9 @@ SCRATCH = Path(os.environ.get("BAKE_DIR") or (DATA / "scratch"))
 SCRATCH.mkdir(parents=True, exist_ok=True)
 
 
-def stamp(path, produced_by: str):
+def stamp(path, produced_by: str, **facts):
     """
-    Record which script wrote `path` (O73).
+    Record which script wrote `path` (O73), plus any facts it wants to carry.
 
     `fpl2_xp.pkl` is a SLOT, not an artefact: `run_g4.py`, `run_g8.py` and
     `run_ceiling_gate.py` all write it, with the same schema but from
@@ -48,15 +48,32 @@ def stamp(path, produced_by: str):
 
     Written as a sidecar so the pickle format is untouched and old readers
     keep working.
+
+    `**facts` (O74) is for anything else a CONSUMER would otherwise have to
+    infer from a sibling file. `plan_gw.py` printed "from GW14 information"
+    while running on a GW15 forecast, because it read the gameweek off the
+    stale chip pickle -- a different artefact that it never used for the
+    number it was labelling. A fact that describes an artefact belongs ON
+    that artefact, not on whatever else happens to be in the cache.
+
+    Keys must be JSON-serialisable and must not collide with `produced_by`
+    or `written`.
     """
     import json
     from datetime import datetime, timezone
 
+    clash = {"produced_by", "written"} & set(facts)
+    if clash:
+        raise ValueError(
+            f"stamp() facts may not overwrite {sorted(clash)}; those are the "
+            f"sidecar's own fields (O74)."
+        )
     path = Path(path)
     meta = path.with_name(path.name + ".meta.json")
     meta.write_text(json.dumps(
         {"produced_by": produced_by,
-         "written": datetime.now(timezone.utc).isoformat(timespec="seconds")},
+         "written": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+         **facts},
         indent=2) + "\n")
 
 

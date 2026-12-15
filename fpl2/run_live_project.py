@@ -189,6 +189,12 @@ def main():
           f"(GW{gw}-{gw+HORIZON-1})", flush=True)
     proj = pd.concat(frames, ignore_index=True)
     proj.to_pickle(C.cache("fpl2_live_proj.pkl"))
+    # O74: record the INFORMATION CUT on the forecast itself. `plan_gw.py`
+    # reads this to label the plan; before it existed that label was taken
+    # off `fpl2_live_chip_out.pkl`, a stale sibling the planner never used.
+    C.stamp(C.cache("fpl2_live_proj.pkl"), "run_live_project.py",
+            information_through=int(last), decides=int(gw),
+            horizon=[int(gw), int(gw + HORIZON - 1)])
     nm = {e["code"]: e["web_name"] for e in boot["elements"]}
     for g, fr in proj.groupby("gameweek"):
         t = fr.groupby(C.PLAYER_KEY)["xp"].mean().nlargest(5)
