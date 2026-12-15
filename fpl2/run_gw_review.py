@@ -2,10 +2,16 @@
 """
 Score a FINISHED gameweek's live forecast against what actually happened.
 
-S76. The forecast must be the one that was on disk BEFORE the deadline --
-`fpl2_live_proj.pkl`, written by `run_live_project.py`. This script refits
-nothing; if the projection has since been rebuilt for a later week, the
-gameweek asked for will simply be absent and the run stops.
+S76. The forecast must be the one that was on disk BEFORE the deadline. This
+script refits nothing.
+
+It reads the per-gameweek archive `data/cache/proj_archive/` written by
+`run_live_project.py` (O76), falling back to the live slot only when that
+slot was built to decide the very week being reviewed. Before O76 there was
+no archive and the single slot was overwritten weekly, so a review was
+possible only in the gap between a gameweek finishing and the next planner
+run -- and the planner is normally run first. Weeks decided before O76 are
+gone and cannot be rebuilt.
 
 O70/R91 is why this file exists at all: a result is only as durable as the
 code that produced it, and the first version of this measurement lived in a
@@ -67,6 +73,55 @@ def resolve_gw(boot, argv) -> int:
     return max(done)
 
 
+def resolve_projection(gw: int):
+    """
+    The forecast that was on disk before GW`gw`'s deadline, or nothing.
+
+    Order matters, and so does the second condition (O76):
+
+      1. the per-gameweek archive, which is keyed by the week it decided and
+         is therefore ex-ante by construction;
+      2. the live slot, but ONLY if it decided this week. The slot holds
+         `decides .. decides + 3`, so it can contain GW`gw` rows while having
+         been built to decide an EARLIER week -- those rows are a multi-week
+         -ahead guess, not the forecast anyone acted on. An unstamped slot
+         (written before O74) is accepted when its first gameweek IS `gw`,
+         which implies the same thing.
+
+    Scoring a three-week-ahead forecast as though it were the live one would
+    flatter or damn the model for a prediction it never made.
+    """
+    arch = C.proj_archive(gw)
+    if arch.exists():
+        proj = pd.read_pickle(arch)
+        return arch, proj[proj.gameweek.eq(gw)], (C.provenance(arch) or {})
+
+    slot = C.cache("fpl2_live_proj.pkl")
+    if slot.exists():
+        proj = pd.read_pickle(slot)
+        meta = C.provenance(slot) or {}
+        have = sorted(int(g) for g in proj.gameweek.unique())
+        decided = meta.get("decides", have[0] if have else None)
+        if gw in have and decided == gw:
+            return slot, proj[proj.gameweek.eq(gw)], meta
+        if gw in have:
+            raise SystemExit(
+                f"the live slot contains GW{gw} rows but was built to decide "
+                f"GW{decided}. Those rows are a {gw - decided}-week-ahead "
+                f"forecast, not the one GW{gw} was decided on. Refusing to "
+                f"score it (O76).")
+
+    raise SystemExit(
+        f"no ex-ante forecast for GW{gw}.\n"
+        f"  archive   : {arch} -- absent\n"
+        f"  live slot : covers "
+        f"{sorted(int(g) for g in pd.read_pickle(slot).gameweek.unique()) if slot.exists() else 'absent'}\n"
+        f"It cannot be rebuilt after the fact: the fitted model, the fixture "
+        f"list and the availability flags have all moved on (O70). Archives "
+        f"are written by `run_live_project.py` from O76 onwards, so weeks "
+        f"decided before that are gone.")
+
+
 def main():
     boot = get(f"{API}/bootstrap-static/")
     gw = resolve_gw(boot, sys.argv)
@@ -81,22 +136,16 @@ def main():
             f"data_checked={ev.get('data_checked')} -- not final, refusing "
             f"to score it. Bonus and the last fixtures are still outstanding.")
 
-    proj_path = C.require(C.cache("fpl2_live_proj.pkl"), "run_live_project.py")
-    proj = pd.read_pickle(proj_path)
-    pr = proj[proj.gameweek.eq(gw)]
-    if pr.empty:
-        have = sorted(int(g) for g in proj.gameweek.unique())
-        raise SystemExit(
-            f"the projection on disk covers GW{have}, not GW{gw}. It has "
-            f"been rebuilt for a later week and the ex-ante forecast for "
-            f"GW{gw} is gone -- `run_live_project.py` OVERWRITES the single "
-            f"slot, so this review only runs between a gameweek finishing "
-            f"and the next rebuild. Nothing here can be reconstructed after "
-            f"the fact (O70).")
-    meta = C.provenance(proj_path) or {}
+    proj_path, pr, meta = resolve_projection(gw)
     print(f"GW{gw} review  |  {C.describe(proj_path)}")
+    print(f"  source: {proj_path}")
     print(f"  information through GW{meta.get('information_through', '?')}"
-          f"  (O74)\n")
+          f"  (O74)")
+    # A backfilled archive was not written by the producer at the time; say
+    # so where the numbers are read, not only in the sidecar (O73).
+    if meta.get("backfilled"):
+        print(f"  !! BACKFILLED: {meta['backfilled']}")
+    print()
 
     live = get(f"{API}/event/{gw}/live/")["elements"]
     act = pd.DataFrame([{"id": e["id"],

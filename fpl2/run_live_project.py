@@ -192,9 +192,26 @@ def main():
     # O74: record the INFORMATION CUT on the forecast itself. `plan_gw.py`
     # reads this to label the plan; before it existed that label was taken
     # off `fpl2_live_chip_out.pkl`, a stale sibling the planner never used.
-    C.stamp(C.cache("fpl2_live_proj.pkl"), "run_live_project.py",
-            information_through=int(last), decides=int(gw),
-            horizon=[int(gw), int(gw + HORIZON - 1)])
+    facts = dict(information_through=int(last), decides=int(gw),
+                 horizon=[int(gw), int(gw + HORIZON - 1)])
+    C.stamp(C.cache("fpl2_live_proj.pkl"), "run_live_project.py", **facts)
+    # O76: keep a copy keyed by the week it decides. The slot above is
+    # overwritten next week, and an ex-ante forecast cannot be rebuilt after
+    # the fact -- the fitted model, the fixture list and the availability
+    # flags have all moved on. Without this, `run_gw_review.py` can only ever
+    # run in the gap between a gameweek finishing and the next rebuild.
+    #
+    # Overwriting an existing archive for the same week is CORRECT, not a
+    # hazard: `gw` is taken from `is_next`, so this file can only ever be
+    # written before `gw`'s own deadline. Re-running on Friday after team
+    # news must replace Tuesday's copy, because Friday's is the forecast the
+    # decision was actually made on. A run can never land here for a week
+    # that has already kicked off.
+    arch = C.proj_archive(gw)
+    again = " (replacing an earlier pre-deadline run)" if arch.exists() else ""
+    proj.to_pickle(arch)
+    C.stamp(arch, "run_live_project.py", **facts)
+    print(f"   archived -> {arch}{again}", flush=True)
     nm = {e["code"]: e["web_name"] for e in boot["elements"]}
     for g, fr in proj.groupby("gameweek"):
         t = fr.groupby(C.PLAYER_KEY)["xp"].mean().nlargest(5)

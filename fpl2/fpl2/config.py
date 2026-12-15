@@ -23,6 +23,35 @@ def cache(name: str):
     return CACHE / name
 
 
+# Per-gameweek archive of live forecasts (O76).
+#
+# `run_live_project.py` writes ONE slot, `fpl2_live_proj.pkl`, and overwrites
+# it every week. S76 scores a finished gameweek against the forecast that was
+# on disk before its deadline -- so the moment the planner is rebuilt for the
+# next week, the previous week's ex-ante forecast is gone.
+#
+# It cannot be reconstructed afterwards. The features are strictly lagged, so
+# THEY could be rewound, but the fitted model, the published fixture list and
+# the availability flags have all moved on, and `_strength_as_of` rewinds
+# opponent strength and nothing else. GW15 2026-27 survived only because a
+# backup had been taken by hand before the GW16 rebuild.
+PROJ_ARCHIVE = CACHE / "proj_archive"
+
+
+def proj_archive(decide_gw: int):
+    """
+    The forecast made for `decide_gw`, keyed by THE WEEK IT DECIDED.
+
+    Not by the weeks it covers. A projection built to decide GW16 holds
+    GW16-19, but its GW17 rows are a three-week-ahead guess; the ex-ante GW17
+    forecast is the one built when GW17 was `is_next`, which is a different
+    file. Reviewing GW17 against GW16's archive would score a forecast nobody
+    ever acted on, and would do it silently.
+    """
+    PROJ_ARCHIVE.mkdir(parents=True, exist_ok=True)
+    return PROJ_ARCHIVE / f"fpl2_live_proj_gw{int(decide_gw)}.pkl"
+
+
 # Scratch for intermediate experiment artefacts (O68).
 #
 # The 15 bakeoff-family scripts defaulted this to `/tmp/bakeoff`, which /tmp

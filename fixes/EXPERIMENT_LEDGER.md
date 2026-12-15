@@ -7890,10 +7890,13 @@ forecast for GW15 is gone ... Nothing here can be reconstructed after the
 fact (O70).
 ```
 
-So this review can only ever run **between a gameweek finishing and the next
-projection rebuild** -- and the planner is normally run first. Archiving each
-projection per gameweek would close it. NOT DONE, flagged here so the next
-missed review is not a surprise.
+So this review could only ever run **between a gameweek finishing and the
+next projection rebuild** -- and the planner is normally run first.
+**CLOSED the same day by O76**, which archives each projection keyed by the
+week it decided. S76 was then re-run end to end from the archive, with the
+live slot holding GW16-19, and reproduced every figure above. The GW15
+archive is a BACKFILL from the hand-taken backup and says so in its own
+sidecar; GW16 onwards are written by the producer.
 
 **R102: an expectation summed over a population is not comparable to the
 points that population scored.** 679 players carried 761 xp and 303 of them
@@ -7902,6 +7905,100 @@ and the ratio read 0.824. The comparison is only meaningful conditional on
 appearance, and conditioning on appearance uses the outcome. Report the
 ranking statistic, which has a reference, and decompose the level before
 calling it a defect.
+
+---
+
+## O76 — the ex-ante forecast now survives the next planner run
+
+S76 could only be run in the gap between a gameweek finishing and the next
+planner rebuild, because `run_live_project.py` wrote ONE slot --
+`fpl2_live_proj.pkl` -- and overwrote it weekly. The normal order of
+operations is to run the planner first, so that gap is usually missed. GW15
+2026-27 survived only because a backup had been taken by hand.
+
+**It cannot be reconstructed afterwards.** The features are strictly lagged,
+so THEY could be rewound, but the fitted model, the published fixture list
+and the availability flags have all moved on, and `_strength_as_of` rewinds
+opponent strength and nothing else. This is O70's failure mode -- a result
+whose producer is gone -- arriving one artefact later.
+
+### Keyed by the week DECIDED, not the weeks covered
+
+The only subtle decision here. A projection built to decide GW16 holds
+GW16-19, but its GW17 rows are a three-week-ahead guess; the ex-ante GW17
+forecast is the file built when GW17 was `is_next`. Reviewing GW17 against
+GW16's archive would score a forecast **nobody ever acted on**, and would do
+it silently, which is the worse half.
+
+`C.proj_archive(decide_gw)` -> `data/cache/proj_archive/fpl2_live_proj_gw{N}.pkl`,
+stamped with the O74 facts. Note the name: `C.ARCHIVE` was already taken by
+`online_forecast_archive_v1.json.gz` and shadowing it would have been a
+silent breakage.
+
+**Overwriting an existing archive for the same week is correct**, not a
+hazard. `gw` is taken from `is_next`, so the producer can only ever write
+this file before that week's deadline; a Friday re-run after team news must
+replace Tuesday's copy, because Friday's is the forecast the decision was
+made on.
+
+### Resolution in `run_gw_review.py`
+
+1. the archive, ex-ante by construction;
+2. the live slot, **only if it decided this week** (`decides == gw`, or for
+   an unstamped pre-O74 slot, `min(gameweek) == gw`, which implies it);
+3. otherwise refuse, naming both paths.
+
+```
+the live slot contains GW18 rows but was built to decide GW16. Those rows are
+a 2-week-ahead forecast, not the one GW18 was decided on. Refusing to score it.
+```
+
+### Verification
+
+Producer re-run: archive written and stamped. GW15 backfilled from the
+hand-taken backup (md5 `83b26782128233127edce8d6f7f4e007`, covers GW15-18 as
+expected) and **stamped as backfilled rather than silently** -- the review
+prints the caveat where the numbers are read, not only in the sidecar:
+
+```
+  !! BACKFILLED: copied 2026-12-15 from a hand-taken backup of the live slot
+     ... the stamp was applied after the fact
+```
+
+S76 now reproduces **entirely from the archive** while the live slot holds
+GW16-19 -- the exact state that blocked it an hour earlier. Ratio 0.824,
+spearman 0.6793, cohort split 495.7 / 132.1 / 133.4, within-squad spearman
+0.319, all identical.
+
+10 tests in `fpl2/tests/test_proj_archive.py`. Suite 286 -> **296, green.**
+
+### The negative control is weak, for the second time in one day
+
+Reverting to the pre-O76 files makes all 10 tests **error at the fixture** --
+`C.PROJ_ARCHIVE` does not exist -- so nothing executes. That proves the API
+is new, not that the old behaviour was wrong. O74 had the same shape (8 of 9
+failing on `AttributeError` / `TypeError`).
+
+The actual evidence is by hand, and unlike O74's this one is a genuine
+wrong-value symptom:
+
+```
+OLD  proj[gameweek==18] -> 3 rows, sum xp 6.0  -> scored as if ex-ante
+     but this slot was built to DECIDE GW16
+```
+
+The old `run_gw_review.py` would have taken those rows and scored them.
+
+**R103: a test for a newly-added guard cannot be negative-controlled by
+deleting the guard.** The entry point goes with it, so every test errors on
+a missing attribute and the run reads like a strong control while having
+demonstrated nothing. R81 says revert the FIX, not the artefact; this is the
+case R81 does not cover, because reverting the fix removes the thing the
+test calls. The honest control is to exercise the UNGUARDED expression by
+hand and show it returns a wrong value -- and to record that this check is
+one-off and the suite cannot re-run it. Two entries today (O74, O76) carry
+controls that look stronger in a summary line than they are, and saying so
+is cheaper than discovering it later.
 
 ---
 
