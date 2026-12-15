@@ -10,17 +10,64 @@ EXT_CACHE = C.cache("fpl2_ext_all.pkl")
 SEASONS = list(C.HOLDOUT_SEASONS) + ["2026-27"]
 
 
+def _usable(df) -> bool:
+    """The shape `main` actually needs, not merely a file that exists."""
+    return (df is not None and not df.empty
+            and {C.PLAYER_KEY, "season"} <= set(df.columns))
+
+
 def external_frame(panel):
+    """
+    External priors, memoised in `EXT_CACHE`.
+
+    O77. This wrote `pd.DataFrame()` whenever every fetch failed, and then
+    returned that empty frame from the cache for ever. On 2026-12-11 all
+    twenty Understat fetches failed (M32: the site has served a 26,719-byte
+    holding page since 2026-11-05), a (0, 0) frame went to disk, and `main`
+    died on
+
+        KeyError: "None of [Index(['player_code', 'season'])] are in the
+                   [columns]"
+
+    **The second run is the bad one.** The cache hit skips the fetch
+    entirely, so the twenty `! ESP-La Liga 2223: Expecting value ...` lines
+    that name the real cause never appear again. The script conceals its own
+    failure, which is worse than O72, where the poison at least hurt only
+    other consumers.
+
+    So: refuse to write nothing (O72's rule), and treat an unusable cache as
+    absent rather than trusting `exists()` (R95). Discarding it re-attempts
+    the fetch, which either succeeds or raises with the cause named.
+    """
     if EXT_CACHE.exists():
-        return pd.read_pickle(EXT_CACHE)
+        cached = pd.read_pickle(EXT_CACHE)
+        if _usable(cached):
+            print(f"    cache hit: {len(cached):,} rows "
+                  f"-- {C.describe(EXT_CACHE)}", flush=True)
+            return cached
+        print(f"  ! DISCARDING an unusable {EXT_CACHE.name} "
+              f"(shape {getattr(cached, 'shape', None)}) and rebuilding. "
+              f"`exists()` is not a validity check -- R95, O77.", flush=True)
+
     frames = []
     for s in SEASONS:
         e = external.build_for_season(panel, s, include_same_season=True)
         if not e.empty:
             frames.append(e)
             print(f"    {s}: {int(e.ext_available.sum())}/{len(e)} matched", flush=True)
-    out = pd.concat(frames, ignore_index=True) if frames else pd.DataFrame()
+    if not frames:
+        raise RuntimeError(
+            f"every external-prior fetch returned nothing, so there is no "
+            f"G8 to run. The source is understat.com via soccerdata, and it "
+            f"has served a holding page since 2026-11-05 (M32) -- check with "
+            f"`python fpl2/pull_understat.py`. REFUSING to write an empty "
+            f"{EXT_CACHE.name}: a previous run did, and every run after it "
+            f"skipped the fetch and died on an unrelated KeyError with the "
+            f"cause invisible (O77). Validity is the PRODUCER's job (R95).")
+
+    out = pd.concat(frames, ignore_index=True)
     out.to_pickle(EXT_CACHE)
+    C.stamp(EXT_CACHE, "run_g8.py", seasons=SEASONS, rows=int(len(out)))
     return out
 
 

@@ -8002,6 +8002,117 @@ is cheaper than discovering it later.
 
 ---
 
+## O77 — G8 had O72's defect, and its poison concealed its own cause
+
+Spotted while checking the cache during O76: `fpl2_ext_all.pkl`, **321 bytes,
+shape (0, 0)**, written 2026-12-11 15:40. The same byte count and the same
+two lines as O72:
+
+```python
+out = pd.concat(frames, ignore_index=True) if frames else pd.DataFrame()
+out.to_pickle(EXT_CACHE)
+```
+
+Same source, too. `external.fetch` reads **understat.com** via `soccerdata`,
+so the M32 outage that blocks G9 also blocks G8. All twenty fetches (5
+leagues x 4 seasons) returned `Expecting value: line 1 column 1 (char 0)` --
+a JSON decode against a holding page.
+
+**The outage is unchanged after 40 days.** Probed 2026-12-15:
+`https://understat.com/league/EPL/2025` -> HTTP 200, **26,719 bytes**, zero
+`JSON.parse` occurrences. Byte-identical in size to the page recorded on
+2026-11-05. It is an outage, not a scraper bug (M32's distinction).
+
+### Why this is worse than O72
+
+O72's poisoned cache hurt five OTHER consumers. This one is memoised by the
+script that wrote it:
+
+```python
+if EXT_CACHE.exists():
+    return pd.read_pickle(EXT_CACHE)
+```
+
+The first run shows twenty error lines naming the leagues and then dies. The
+**second run takes the cache branch, skips the fetch entirely**, and those
+twenty lines never appear again. All that is left is
+
+```
+KeyError: "None of [Index(['player_code', 'season'], dtype='str')] are in the [columns]"
+```
+
+which points at pandas and says nothing about an external source, an outage,
+or a cache. Reproduced on demand 2026-12-15 before the fix: the traceback
+above was the entire output.
+
+**A cache that memoises a failure deletes the evidence of the failure.** The
+crash was the lucky part -- it is loud. What was lost is the diagnosis.
+
+### The fix
+
+1. **Refuse to write nothing** (O72's rule). The producer raises, naming
+   understat.com, M32, and `pull_understat.py` as the way to check.
+2. **Treat an unusable cache as absent** (R95: `exists()` is not a validity
+   check). `_usable` tests the shape `main` actually needs -- non-empty AND
+   carrying `player_code` and `season` -- rather than the file's presence.
+   Discarding re-attempts the fetch, so the cause becomes visible again
+   instead of staying buried.
+3. The cache is **stamped** when written (O73/O74), with `seasons` and
+   `rows`.
+
+Deliberately NOT destructive: the producer discards in memory and leaves the
+file, printing why. The 321-byte artefact was removed by hand after being
+backed up.
+
+Verified end to end with the poisoned file still in place:
+
+```
+  ! DISCARDING an unusable fpl2_ext_all.pkl (shape (0, 0)) and rebuilding.
+    `exists()` is not a validity check -- R95, O77.
+  ! ESP-La Liga 2223: Expecting value: line 1 column 1 (char 0)
+  ... (20 lines)
+RuntimeError: every external-prior fetch returned nothing ... has served a
+holding page since 2026-11-05 (M32) -- check with `python
+fpl2/pull_understat.py`. REFUSING to write an empty fpl2_ext_all.pkl ...
+```
+
+`fpl2_xp.pkl` was verified md5-unchanged throughout (G8 writes that shared
+slot, but dies long before reaching it), so G1b's verdict is untouched.
+
+### The negative control is STRONG this time, and that is the point
+
+10 tests in `fpl2/tests/test_g8_external.py`. Against the unfixed producer,
+**9 fail and 1 passes** -- and unlike O74 and O76 these are genuine
+wrong-behaviour symptoms, not missing attributes:
+
+```
+E   Failed: DID NOT RAISE RuntimeError          (it wrote the empty frame instead)
+E   Failed: DID NOT RAISE RuntimeError
+E   AssertionError: the poisoned cache must NOT short-circuit
+E   assert [] == ['2026-27']                    (the fetch never ran)
+```
+
+The one that passes is `a_usable_cache_is_returned_without_fetching`, which
+must hold both ways.
+
+**This is R103's distinction confirmed from the other side.** O74 and O76
+added guards at NEW entry points, so reverting them removed the thing the
+tests call and every test errored on a missing attribute. Here the fix
+replaced an EXISTING function with the same name and signature, so the suite
+could be run against the old behaviour and watch it do the wrong thing. When
+a control can be strong, it looks like this; when it cannot, say so rather
+than let the failure count imply it.
+
+**R104: a cache that memoises a failure destroys the diagnosis.** The first
+run names the cause; every run after it reads the cached failure and reports
+only the downstream symptom. Three scripts in this project have now written
+an empty artefact on a source outage (`run_g9.py` O72, `run_g8.py` O77, and
+`run_g4.py` was only spared because it does not memoise). Guard the WRITE,
+and treat an unusable cache as absent on the READ -- presence checks are not
+enough, and a memoised failure is strictly worse than no cache at all.
+
+---
+
 # Appendix — script index
 
 | Script | Answers |
