@@ -7857,6 +7857,13 @@ and borrowing one from the season-level 0.991 would be R27 exactly. The
 spearman comparison against the holdout band is the only claim here with a
 reference behind it; everything else is description.
 
+**O79 settled this.** The null was never missing -- S72b/S73b had measured
+it on eight seasons and this entry failed to look. Benchmarked: the combined
+17.0/gw sits at the 92nd percentile of the eight-season band, and the excess
+is ENTIRELY the armband (93rd) with XI selection ordinary (64th). The text
+below stands as written; it was right that the numbers meant nothing on
+their own and wrong that no null existed.
+
 A season-long regret decomposition was also computed and is recorded for
 future reference WITHOUT interpretation: over GW1-15, XI-selection regret
 121 (8.1/gw), captaincy regret 134 (8.9/gw), bench points 182 (12.1/gw),
@@ -8205,6 +8212,128 @@ Suite 306 -> **316, all green.**
 
 ---
 
+## O79 — the regret null already existed; what was missing was using it
+
+S76 recorded, deliberately without interpretation, that over GW1-15 of
+2026-27 the captain was never the squad's top scorer and the XI was never
+optimal: 121 points of XI regret, 134 of captaincy regret, 255 in all. It
+said a shuffle null "is a real experiment and has not been run."
+
+**That was wrong, and the ledger said so.** S72b measured it on eight
+seasons -- a random legal XI costs **-207.0 pts/season** against the shipped
+xp ordering (t 11.75, 0/8), and S73b split that into XI 121.2 and armband
+79.9. The question of whether the ordering carries signal is settled.
+
+Worse, S72 had already caught **this exact reasoning error once**:
+
+> "The complaint was 'hindsight beat us by 50 points over six weeks'. Across
+> eight seasons the hindsight gap is 14.20 pts/gameweek ... GW9-14 came in
+> at 50. The XI selection was BETTER than the eight-season average."
+
+So the correct action was not an experiment. It was a BENCHMARK:
+`fpl2/run_regret_bench.py`.
+
+### 1. Combined -- free, from the cache
+
+`fpl2_s72_xi_signal.pkl` already holds `hindsight` and `xp` per (squad,
+gameweek) for eight seasons. Their difference IS the regret statistic.
+
+| | pts/gameweek |
+|---|---:|
+| pooled, 3,636 squad-gameweeks | **13.96** |
+| per-season range | 12.56 - 15.31 |
+
+Reference band for a fifteen-gameweek stretch, every consecutive window:
+
+| window set | n | mean | sd | 5 / 50 / 95 |
+|---|---:|---:|---:|---|
+| any start | 2,292 | 13.78 | 2.72 | 9.33 / 13.80 / 18.27 |
+| GW1-15 only | 96 | 13.25 | 2.86 | 8.25 / 13.37 / 17.83 |
+
+**Observed 17.00 -> 92nd percentile, z +1.31.** High end of normal. A
+fifteen-gameweek stretch worse than this happens about one season in eight.
+
+**So the answer to "0 for 15" is that this is what a working process looks
+like.** The hindsight target is close to unhittable and the distance from
+it is unremarkable.
+
+### 2. Decomposed -- and the combined number was hiding the answer
+
+The cached frames carry no hindsight arm for XI and armband separately, so
+the eight-season walk-forward was re-scored. Both components are defined
+EXACTLY as they were for the live squad in S76, and deliberately need no xp
+on the observed side, because the GW1-14 forecasts are gone (O76 only began
+archiving at GW15).
+
+| | observed | null mean | null sd | percentile | z |
+|---|---:|---:|---:|---:|---:|
+| XI regret | 8.07 | 7.18 | 2.27 | **64.0** | +0.39 |
+| captaincy regret | 8.93 | 6.59 | 1.65 | **93.1** | +1.42 |
+| combined | 17.00 | 13.25 | 2.86 | 91.7 | +1.31 |
+
+**XI selection is entirely ordinary. The whole excess is the armband.**
+
+That is the opposite of where attention naturally goes: bench points are
+visible every single week (182 of them this season) and the armband is one
+pick. And note the precision runs the other way too -- the captaincy null is
+TIGHTER (sd 1.65 against 2.27), so the same absolute excess reads as more
+unusual. Same asymmetry S73b found between size and precision.
+
+**What this does NOT license.** `argmax(xp)` is the measured-best captain
+rule: F18 beat seven alternatives, S53 confirmed it, O54 showed form-blending
+loses at every lambda. One draw at z +1.42 is not grounds to touch it.
+Haaland was the model's number one in the whole game in GW15 and returned 6;
+that is the rule working and the week not cooperating.
+
+### The harness checks itself
+
+This re-score reaches the same quantity as the cached S72b frame by a
+different route -- there `optimise.xi_value` scored XI and armband together,
+here they are scored apart and added:
+
+```
+  additivity vs the S72b cache: 13.9579 vs 13.9579  |diff| 0.0000
+```
+
+**Exact to machine precision**, and the script now RAISES if it ever is not,
+because a decomposition that does not sum to the benchmarked quantity makes
+every percentile below it meaningless. The guard was shown to fire: feeding
+it a decomposition that double-counts the captain -- precisely the Metric 1
+defect S73 found -- gives |diff| 6.6576 and it refuses.
+
+The null's own split is XI 52.3% / captaincy 47.7%.
+
+### Two caveats that bound all of it
+
+**The null is built from `measure.neutral_squads`** -- twelve simulator
+squads per season, not the user's. Squad composition drives the hindsight
+gap; a squad of high-variance differentials leaves more on the table than a
+template one whoever picks the XI. This says where the observation sits
+among PLAUSIBLE squads, not among replicas of this one.
+
+**A percentile is not a p-value.** n = 1 observation against a reference
+band. 93rd percentile means "notable", not "resolved".
+
+### One wrong turn worth recording
+
+The first run died after 35 seconds on `ValueError: Input X contains NaN`.
+The Poisson wrapper had been retyped from memory and dropped
+`SimpleImputer(strategy="median")` from the preprocessing pipeline. It is
+now copied verbatim from `run_xi_signal.py` with a comment saying why: the
+null being benchmarked against is the one THAT script produced, and a
+different preprocessing pipeline is a different model. The crash was lucky;
+a wrapper that differed in some quieter way would have produced a plausible
+and incomparable null.
+
+**R106: a statistic that sums two decisions tells you something is off, not
+which one.** Combined regret read 92nd percentile and the obvious suspect
+was XI selection, because the bench is visible every week. Decomposed, XI
+sits at the 64th and the armband at the 93rd. Benchmark the components, not
+only the total -- and check the components sum to the total before trusting
+either.
+
+---
+
 # Appendix — script index
 
 | Script | Answers |
@@ -8265,3 +8394,4 @@ Suite 306 -> **316, all green.**
 | `fpl2/run_2425.py` | Does removing Salah restore XI selection in 2024-25? (S74, S74b) |
 | `fpl2/run_formation.py` | Formation vs selection: what actually breaks 2024-25 (S75, M40) |
 | `fpl2/run_gw_review.py` | Score a finished gameweek's live forecast against what happened (S76, R102) |
+| `fpl2/run_regret_bench.py` | Where does a 15-gameweek regret stretch sit in the 8-season null? (O79, R106) |
