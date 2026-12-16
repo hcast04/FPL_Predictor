@@ -70,26 +70,38 @@ def _diff(G=8, n_per=40, effect=1.0, seed=0):
     return np.array(d), np.array(g)
 
 
-def test_the_shipped_fields_are_untouched():
-    """Every recorded result must still reproduce. 2.8, exactly."""
-    d, g = _diff()
-    r = verify.clustered(d, g)
-    assert r["mde"] == pytest.approx(2.8 * r["se"])
-    assert r["resolvable"] == (abs(r["mean"]) > 2.8 * r["se"])
-
-
-def test_the_corrected_fields_use_g():
+def test_mde_is_the_corrected_one(): 
+    """O81: the DEFAULT is now right. A new caller cannot inherit 2.8."""
     d, g = _diff(G=8)
     r = verify.clustered(d, g)
     assert r["G"] == 8
-    assert r["mde_t"] == pytest.approx(verify.mde_factor(8) * r["se"])
-    assert r["mde_t"] > r["mde"]
+    assert r["mde"] == pytest.approx(verify.mde_factor(8) * r["se"])
+    assert r["resolvable"] == (abs(r["mean"]) > r["mde"])
+    assert r["mde_t"] == r["mde"], "mde_t is an alias"
 
 
-def test_corrected_resolvable_is_the_stricter_one_above_g5():
+def test_the_legacy_constant_is_still_reachable():
+    """A recorded number must stay reproducible: mde_z is the old 2.8."""
     d, g = _diff(G=8)
     r = verify.clustered(d, g)
-    assert not (r["resolvable_t"] and not r["resolvable"]), \
+    assert r["mde_z"] == pytest.approx(2.8 * r["se"])
+    assert r["resolvable_z"] == (abs(r["mean"]) > 2.8 * r["se"])
+
+
+def test_the_conversion_between_them_is_exact():
+    """mde = mde_z * factor(G) / 2.8 -- how a ledger entry is re-read."""
+    for G in (3, 5, 8, 10):
+        d, g = _diff(G=G)
+        r = verify.clustered(d, g)
+        assert r["mde"] == pytest.approx(
+            r["mde_z"] * verify.mde_factor(G) / 2.8)
+
+
+def test_the_corrected_bar_is_stricter_above_g5():
+    d, g = _diff(G=8)
+    r = verify.clustered(d, g)
+    assert r["mde"] > r["mde_z"]
+    assert not (r["resolvable"] and not r["resolvable_z"]), \
         "above G=5 the corrected bar must never be the looser one"
 
 
@@ -126,10 +138,64 @@ def test_at_g3_the_shipped_bar_can_pass_an_insignificant_effect():
     for seed in range(2000):
         d, g = _diff(G=3, n_per=30, effect=0.9, seed=seed)
         r = verify.clustered(d, g)
-        if r["resolvable"] and not r["significant"]:
+        if r["resolvable_z"] and not r["significant"]:
             found = r
             break
     assert found is not None, "could not construct the G=3 failure"
-    assert not found["resolvable_t"], \
+    assert not found["resolvable"], \
         "the corrected bar must not pass it either"
     assert 2.8 < abs(found["t"]) < found["crit"]
+
+
+# --- O81: one definition ---------------------------------------------------
+
+SWEPT = ("run_managers", "run_us_stale", "run_formation", "run_form_blend",
+         "run_stale_mask", "run_xi_signal", "run_xi_decomp")
+
+
+def _load(name):
+    import importlib.util
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[1]
+    spec = importlib.util.spec_from_file_location(name, root / f"{name}.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+@pytest.mark.parametrize("name", SWEPT)
+def test_each_script_delegates_to_the_one_definition(name):
+    """
+    THE REGRESSION. Each of these carried its own copy of `clustered` with
+    the same wrong constant, so correcting verify.py alone changed nothing
+    for them. They must now return what verify.clustered returns.
+    """
+    mod = _load(name)
+    d, g = _diff(G=8)
+    # run_formation defaults scale=38.0 and its call sites rely on it, so
+    # the comparison must use that script's own default, not verify's.
+    scale = 38.0 if name == "run_formation" else 1.0
+    got = mod.clustered(d, g)
+    want = verify.clustered(d, g, scale=scale)
+    for k in ("mean", "se", "t", "G", "mde", "mde_z"):
+        assert got[k] == pytest.approx(want[k]), f"{name}: {k} diverged"
+
+
+@pytest.mark.parametrize("name", SWEPT)
+def test_no_script_still_hard_codes_the_constant(name):
+    from pathlib import Path
+    src = (Path(__file__).resolve().parents[1] / f"{name}.py").read_text()
+    body = src.split("def clustered(")[1].split("\ndef ")[0]
+    assert "2.8" not in body, f"{name}: clustered() still hard-codes 2.8"
+    assert "verify.clustered" in body, f"{name}: does not delegate"
+
+
+def test_run_formation_keeps_its_own_default_scale():
+    """
+    Its call sites pass no `scale` and rely on the 38.0 default. A sweep
+    that imposed verify's 1.0 would silently divide every figure by 38.
+    """
+    mod = _load("run_formation")
+    d, g = _diff(G=8)
+    assert mod.clustered(d, g)["mean"] == pytest.approx(
+        verify.clustered(d, g, scale=38.0)["mean"])

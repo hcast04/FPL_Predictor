@@ -96,19 +96,21 @@ def audit():
     for lab, d, g in jobs:
         r = _clustered(d, g, scale=GAMEWEEKS)
         flag = ""
-        if r["resolvable"] != r["resolvable_t"]:
+        # O81: `mde` is now the corrected figure and `mde_z` the pre-O81
+        # 2.8 constant, so the comparison is legacy-vs-corrected.
+        if r["resolvable_z"] != r["resolvable"]:
             changed.append((lab, r))
             flag = "  <-- VERDICT CHANGES"
-        print(f"  {lab:<32}{r['mean']:>8.1f}{r['t']:>7.2f}{r['mde']:>9.1f}"
-              f"{r['mde_t']:>8.1f}   "
+        print(f"  {lab:<32}{r['mean']:>8.1f}{r['t']:>7.2f}{r['mde_z']:>9.1f}"
+              f"{r['mde']:>8.1f}   "
               f"{'YES' if r['significant'] else 'no':<5}"
-              f"{'RES' if r['resolvable'] else '-':<5}"
-              f"{'RES' if r['resolvable_t'] else '-':<5}{flag}")
+              f"{'RES' if r['resolvable_z'] else '-':<5}"
+              f"{'RES' if r['resolvable'] else '-':<5}{flag}")
 
     print(f"\n  {len(jobs)} contrasts, {len(changed)} change verdict:")
     for lab, r in changed:
-        print(f"    {lab}: |{r['mean']:.1f}| clears 2.8*se = {r['mde']:.1f} "
-              f"but not {r['mde_t']:.1f}. t = {r['t']:.2f} against a t-bar of "
+        print(f"    {lab}: |{r['mean']:.1f}| clears 2.8*se = {r['mde_z']:.1f} "
+              f"but not {r['mde']:.1f}. t = {r['t']:.2f} against a t-bar of "
               f"{r['crit']:.3f}, so it stays SIGNIFICANT.")
     if not changed:
         print("    (none)")
@@ -150,12 +152,20 @@ def main():
     print("\n" + "=" * 78)
     print("NOT DONE -- the sweep")
     print("=" * 78)
-    print("  `2.8 * se` is hard-coded in 15+ places and `clustered()` is\n"
-          "  COPY-PASTED into 8 files (verify.py plus 7 run_*.py), so there\n"
-          "  is no single definition to correct. Only `verify.clustered` now\n"
-          "  reports `mde_t`. Rewriting the seven recorded experiment scripts\n"
-          "  would change numbers those entries were written against, which\n"
-          "  is a decision about the ledger, not a bug fix.")
+    print("  O81 swept the `clustered()` family: all seven run scripts now\n"
+          "  delegate to `verify.clustered`, verified identical on mean, se\n"
+          "  and t to 0.00e+00.\n\n"
+          "  STILL OUTSTANDING -- a SECOND family. `cluster()` (no trailing\n"
+          "  d) is copy-pasted into seven more files in five variants:\n"
+          "  run_ablation, run_bakeoff_score, run_chips10, run_freehit_policy,\n"
+          "  run_o50, run_template, run_us_features -- plus inline `2.8 * se`\n"
+          "  in run_opt_bakeoff, run_opt_bakeoff2(_combine), run_opt_horizon,\n"
+          "  run_captain_blend and run_freehit. Fifteen copies of one\n"
+          "  statistic across fourteen files. run_chips10.py is S50's\n"
+          "  producer, so sweeping it is not a casual edit.\n\n"
+          "  NOT swept, deliberately: measure.paired, whose se is UNclustered\n"
+          "  over thousands of pairs. There df is huge and 2.8 is correct --\n"
+          "  the constant is only wrong where the cluster count is small.")
 
 
 if __name__ == "__main__":

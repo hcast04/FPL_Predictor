@@ -266,9 +266,21 @@ def clustered(diff, groups, scale: float = 1.0) -> dict:
     draw was favourable or the true effect is near the detection limit.
     S50's chips result is exactly there and is not weakened by it.
 
-    `mde`/`resolvable` keep the shipped 2.8 so recorded numbers reproduce.
-    `mde_t`/`resolvable_t` use `mde_factor(G)`, which is the same quantity
-    computed on the df everything else here already uses.
+    O81 made this the ONLY implementation. `clustered` had been copy-pasted
+    into seven run scripts, each with its own signature, its own G < 2
+    behaviour, and the same wrong constant; there was no single place to
+    correct. They now all delegate here.
+
+    **`mde` and `resolvable` are the CORRECTED, G-aware quantities.** O80
+    had left them on 2.8 so recorded numbers would reproduce; that was the
+    conservative choice and it loses, because it leaves the wrong value as
+    the default every new caller inherits. The legacy figures are kept as
+    `mde_z` / `resolvable_z`, and a recorded MDE converts exactly:
+
+        mde = mde_z * mde_factor(G) / 2.8
+
+    so no ledger entry becomes unreadable. `mde_t` / `resolvable_t` remain
+    as aliases of the corrected pair.
     """
     d = np.asarray(diff, float) * scale
     g = np.asarray(groups)
@@ -288,12 +300,16 @@ def clustered(diff, groups, scale: float = 1.0) -> dict:
     return {"n": n, "G": G, "mean": mean, "se": se, "t": t,
             "p": 2 * (1 - stats.t.cdf(abs(t), G - 1)),
             "ci_lo": mean - crit * se, "ci_hi": mean + crit * se,
-            "mde": 2.8 * se, "wins": wins,
-            "resolvable": bool(abs(mean) > 2.8 * se),
-            # O80: the same quantity on G-1 df, which is what the p and the
-            # CI above already use. `significant` is the inference bar and
-            # is the one a VERDICT should rest on.
-            "crit": float(crit),
+            "wins": wins, "crit": float(crit),
+            # O80/O81. `mde` is on G-1 df -- the same df the p and the CI
+            # above already use. `significant` is the INFERENCE bar and is
+            # the one a verdict should rest on (R107).
+            "mde": float(mde_factor(G) * se),
+            "resolvable": bool(abs(mean) > mde_factor(G) * se),
             "mde_t": float(mde_factor(G) * se),
             "resolvable_t": bool(abs(mean) > mde_factor(G) * se),
+            # the pre-O81 constant, kept so a recorded number reproduces:
+            #   mde = mde_z * mde_factor(G) / 2.8
+            "mde_z": float(2.8 * se),
+            "resolvable_z": bool(abs(mean) > 2.8 * se),
             "significant": bool(abs(t) > crit)}

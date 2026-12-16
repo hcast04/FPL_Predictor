@@ -8423,6 +8423,9 @@ refutation and must not be read as one.**
 recorded result still reproduces -- the correction sits alongside rather
 than rewriting history.
 
+*(O81 swept the `clustered()` family the same day and found a second family
+under the name `cluster()`; the census below understates it. See O81.)*
+
 **NOT DONE, and it is the bigger problem.** `2.8 * se` is hard-coded in 15+
 places and `clustered()` is **COPY-PASTED into eight files** -- `verify.py`
 plus `run_managers.py`, `run_us_stale.py`, `run_formation.py`,
@@ -8457,6 +8460,125 @@ from a marginal design -- say both, and do not let the stricter-sounding
 number silently become the verdict. And when a bar is a constant, check what
 it is a limit of: 2.8 is correct only with infinitely many clusters, and
 this project has never had more than ten.
+
+---
+
+## O81 — the sweep: one definition, and a census that came out worse than stated
+
+O80 corrected the MDE in `verify.clustered` and left the seven run scripts
+alone, because rewriting them changes numbers their ledger entries were
+written against. The user took that decision: do the sweep.
+
+### What was swept
+
+All seven local copies of `clustered()` now delegate to `verify.clustered`.
+Each **signature is preserved exactly** -- that mattered more than it looks:
+
+* `run_managers.clustered(d, g)` has no `scale` parameter at all, and
+  clusters on **club**, not season;
+* `run_formation.clustered(d, g, scale=38.0)` defaults to 38 and its three
+  call sites pass no scale. A sweep that imposed `verify`'s default of 1.0
+  would have divided every figure in S75 by 38 **silently**. There is a test
+  pinning that default for exactly this reason.
+
+### The decision O80 deferred, now taken
+
+**`mde` and `resolvable` are the corrected, G-aware quantities.** O80 kept
+them on 2.8 so recorded numbers would reproduce; that was the conservative
+choice and it loses, because it leaves the wrong value as the default every
+new caller inherits. The legacy pair survives as `mde_z` / `resolvable_z`,
+and the conversion is exact and depends only on G:
+
+    mde = mde_z * mde_factor(G) / 2.8
+
+| G | ratio |
+|---:|---:|
+| 3 | 1.9155 |
+| 5 | 1.3276 |
+| 8 | **1.1645** |
+| 10 | 1.1234 |
+| 20 | 1.0550 |
+
+So **no ledger entry becomes unreadable**: multiply its recorded MDE by the
+ratio for its G. Every entry at eight seasons scales by 1.1645.
+
+### Verified identical where it must be
+
+Each of the seven ORIGINAL implementations was exec'd from the backup and
+run against `verify.clustered` on three real S72b contrasts and four
+synthetic cluster counts (G = 3, 5, 10, 20):
+
+```
+mean, se, t:  max |difference| = 0.00e+00   across all 7 scripts, all 7 cases
+mde:          ratio exactly mde_factor(G) / 2.8
+```
+
+The sweep changes the one quantity it was meant to change and nothing else.
+
+### The census is worse than O80 said
+
+O80 reported "15+ hard-coded sites, `clustered()` copy-pasted into 8 files".
+Mapping it properly found a **second family under a different name**:
+
+| family | files |
+|---|---|
+| `clustered()` | verify + run_managers, run_us_stale, run_formation, run_form_blend, run_stale_mask, run_xi_signal, run_xi_decomp |
+| `cluster()` | run_ablation, run_bakeoff_score, run_chips10, run_freehit_policy, run_o50, run_template, run_us_features -- **five distinct variants** |
+| inline `2.8 * se` | run_opt_bakeoff, run_opt_bakeoff2, run_opt_bakeoff2_combine, run_opt_horizon, run_captain_blend, run_freehit |
+
+**Fifteen copies of one statistic across fourteen files.** Only the first
+family is swept. The second is NOT a casual follow-on: `run_chips10.py` is
+S50's producer -- the project's strongest finding -- and `run_freehit_policy.py`
+is S66's. Sweeping those is a separate decision.
+
+### One site deliberately NOT swept, and why it is the interesting one
+
+`measure.paired` also multiplies by 2.8, and it is **correct**. Its SE is
+UNclustered over thousands of paired observations, so df is in the
+thousands and 2.8 is the right factor there -- it is the large-df limit, and
+that is the regime it is used in.
+
+**The constant is not wrong; the constant is a limit, and it is wrong only
+where the cluster count is small.** A textual sweep of `2.8 * se` would have
+"fixed" `measure.paired` into being wrong.
+
+### Negative control -- strong, and the contrast with O80 is the point
+
+16 new tests. Restoring the seven original scripts while keeping the tests
+gives **14 failures with real wrong values**, not missing attributes:
+
+```
+E   AssertionError: run_managers: mde diverged
+E   assert 0.667364032901418 == 0.7771582620956841     (ratio 1.1646 = the G=8 factor)
+E   AssertionError: run_formation: mde diverged
+E   assert 25.359833250253885 == 29.532013959635993
+```
+
+O80's control could not be improved because there was no old behaviour to
+provoke. O81's can, because the old behaviour exists and is wrong: these
+seven scripts computed an MDE 14% too small and the tests catch it with the
+actual numbers. Same defect, two entries, two completely different control
+strengths -- which is R103 doing its job.
+
+### A process failure worth recording
+
+Running the negative control, the seven swept scripts were overwritten with
+their originals **without the swept versions being backed up first**. That is
+precisely the failure the backup rule exists to prevent; nothing was lost
+only because the sweep is a deterministic transformation that could be
+re-applied from the same code. It cost a re-run, and it would have cost the
+whole sweep had the transformation been hand-edited.
+
+R81 says back up before swapping files for a negative control. It is now
+clear that applies to **both directions** -- the thing being restored AND
+the thing being displaced.
+
+**R108: sweep by the CONDITION, not by the symbol.** `grep "2.8 * se"` finds
+fifteen sites, of which fourteen are wrong and one -- `measure.paired` -- is
+right, because the same constant is a correct large-df limit there and a
+wrong small-G approximation everywhere else. A find-and-replace would have
+broken the only call site that was already correct. Ask what makes each
+occurrence wrong before touching any of them.
 
 ---
 

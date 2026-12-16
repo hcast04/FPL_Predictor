@@ -32,6 +32,7 @@ import numpy as np, pandas as pd
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from scipy import stats                                          # noqa: E402
 from fpl2 import config as C, managers                           # noqa: E402
+from fpl2 import verify                                          # noqa: E402  O81
 
 PANEL = C.cache("fpl2_panel_mgr.pkl")
 MIN_GW = 20          # a manager needs this many club-gameweeks to be listed
@@ -125,15 +126,19 @@ def placebo(tw: pd.DataFrame, window: int = 6, seed: int = 0) -> pd.DataFrame:
 
 
 def clustered(d, g):
-    d = np.asarray(d, float); g = np.asarray(g)
-    ok = np.isfinite(d); d, g = d[ok], g[ok]
-    n, G = len(d), len(np.unique(g)); mu = d.mean()
-    ss = sum((d[g == k] - mu).sum() ** 2 for k in np.unique(g))
-    se = np.sqrt((G / (G - 1)) * ss / n ** 2) if G > 1 else np.nan
-    t = mu / se if se and se > 0 else np.nan
-    return {"mean": mu, "se": se, "t": t, "G": G, "n": n,
-            "p": 2 * (1 - stats.t.cdf(abs(t), G - 1)) if G > 1 else np.nan,
-            "mde": 2.8 * se if se else np.nan}
+    """
+    Season-clustered statistics. Delegates to `verify.clustered` (O81).
+
+    This body was one of EIGHT copies -- `verify.py` plus seven run scripts
+    -- each with its own signature, its own G < 2 behaviour and the same
+    wrong MDE constant, so there was no single place to correct it. The
+    signature here is preserved exactly; only the implementation moved.
+
+    Note the returned `mde` is now G-aware (O80), so it is ~14% larger at
+    G = 8 than the figure this script's ledger entry was written against.
+    `mde_z` reproduces the old number.
+    """
+    return verify.clustered(d, g)
 
 
 def main():
