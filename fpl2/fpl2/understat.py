@@ -192,6 +192,47 @@ def attach(panel: pd.DataFrame, seasons=None) -> pd.DataFrame:
     return panel.merge(j, on=["season", "gameweek", "player_code"], how="left")
 
 
+PROBE_URL = "https://understat.com/league/EPL/2026"
+PROBE_UA = ("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
+            "(KHTML, like Gecko) Chrome/120 Safari/537.36")
+
+
+def site_is_up(url: str = PROBE_URL, timeout: int = 30) -> tuple[bool, str]:
+    """
+    Is understat.com serving data, or a holding page? (O78)
+
+    `soccerdata` raises `JSONDecodeError: Expecting value: line 1 column 1`
+    from deep inside `_read_leagues` whichever it is -- a message that reads
+    like a parser bug and is usually an outage. The remedies are opposite:
+    wait, versus fix the scraper. So ask the site directly.
+
+    A served page embeds its data in a `JSON.parse(...)` call; the
+    maintenance page does not (2026-11-05 onwards: one 26,719-byte "We will
+    come back soon" page on every URL, still identical on 2026-12-15).
+
+    This lived in `fpl2/pull_understat.py` and could not be reached from
+    anywhere else. `external.fetch` was printing the raw decode error twenty
+    times for what was one outage (O77), so it moved here, beside
+    `staleness` -- the other function that exists because this source is a
+    third-party scrape with no contract.
+
+    Returns (up, why). Never raises: a probe that throws is itself an answer.
+    """
+    import urllib.request
+
+    try:
+        r = urllib.request.urlopen(
+            urllib.request.Request(url, headers={"User-Agent": PROBE_UA}),
+            timeout=timeout)
+        html = r.read().decode("utf8", "ignore")
+    except Exception as e:                                    # noqa: BLE001
+        return False, f"unreachable -- {type(e).__name__}: {e}"
+    if "JSON.parse" in html:
+        return True, "page carries embedded data"
+    text = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", html)).strip()
+    return False, f"holding page ({len(html)}B): {text[:80]!r}"
+
+
 def staleness(panel: pd.DataFrame, season: str) -> dict:
     """
     How far behind the panel is the Understat source for `season`?

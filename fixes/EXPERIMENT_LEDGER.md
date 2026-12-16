@@ -8004,6 +8004,9 @@ is cheaper than discovering it later.
 
 ## O77 — G8 had O72's defect, and its poison concealed its own cause
 
+*The `external.fetch` diagnostic left open here was closed the same day by
+O78.*
+
 Spotted while checking the cache during O76: `fpl2_ext_all.pkl`, **321 bytes,
 shape (0, 0)**, written 2026-12-11 15:40. The same byte count and the same
 two lines as O72:
@@ -8110,6 +8113,95 @@ an empty artefact on a source outage (`run_g9.py` O72, `run_g8.py` O77, and
 `run_g4.py` was only spared because it does not memoise). Guard the WRITE,
 and treat an unusable cache as absent on the READ -- presence checks are not
 enough, and a memoised failure is strictly worse than no cache at all.
+
+---
+
+## O78 — the outage probe existed, in the one place that could not share it
+
+Left open by O77. `soccerdata` raises the same
+`JSONDecodeError: Expecting value: line 1 column 1 (char 0)` whether
+understat.com is down or its HTML has changed, and the remedies are
+opposite: **wait**, versus **fix the scraper**. The message alone cannot
+tell you which.
+
+`pull_understat.py` already solved this in October -- `site_is_up()` fetches
+one page and checks for the embedded `JSON.parse(...)` payload. But it lived
+in a SCRIPT, so no module could import it, and `external.fetch` went on
+printing the raw decode error once per league per season: **twenty identical
+lines for one outage**, none of them naming understat.com.
+
+### The move
+
+`site_is_up` is now `fpl2.understat.site_is_up`, beside `staleness` -- the
+other function that exists only because this source is a third-party scrape
+with no contract. `pull_understat.py` keeps the name it has always called
+and delegates; its output is unchanged, verified by running it.
+
+`external.fetch` asks on the FIRST failure, memoised per process, and:
+
+* if the site is **down**, announces once and skips the remaining leagues.
+  They cannot succeed, and nineteen further attempts only lengthen the log;
+* if the site is **up**, prints the per-league error as before and marks it
+  a SCRAPER bug -- because then the message IS the evidence.
+
+G8's output, same outage, before and after:
+
+```
+  ! ESP-La Liga 2223: Expecting value: line 1 column 1 (char 0)
+  ... x20, cause unnamed
+```
+```
+  ! understat.com is DOWN -- holding page (26719B): 'Understat.com We will come back soon'
+    NOT a scraper bug: wait and retry (M32). The raw error soccerdata raises is: ...
+    skipping 2223 (5 leagues)
+    skipping 2324 (5 leagues)
+    skipping 2425 (5 leagues)
+    skipping 2526 (5 leagues)
+```
+
+Twenty scrape attempts became **one HTTP probe**.
+
+**Known limit, deliberate:** the probe is memoised per process, so an outage
+that ends mid-run is not noticed until the next run. That is the assumption
+`pull_understat.py` already makes and it is harmless for a batch scrape.
+
+Two names in `pull_understat.py` (`re`, `UA`) were left dead by the move and
+were removed. Nothing else referenced them.
+
+### Negative control -- honestly mixed, and the split is the useful part
+
+10 tests in `fpl2/tests/test_outage_probe.py`. Against the pre-O78 modules:
+**8 fail, 2 pass.**
+
+Four of the failures are `AttributeError: module 'fpl2.understat' has no
+attribute 'site_is_up'` -- R103's weak kind, unavoidable for a genuinely new
+function.
+
+**Four are real behavioural symptoms**, and they only run because the
+fixture and the probe injection are written to tolerate a module that lacks
+the new attribute. Without that care the whole file would have errored first
+and read as "the API is new":
+
+```
+E   assert 0 == 1                                    (the old fetch never probed)
+E   AssertionError: tried 5 leagues after the site read DOWN
+E   assert out.count("NOT a scraper bug") == 1  ->  0
+    where out = '  ! ESP-La Liga 2223: Expecting value: line 1 column 1 ...'
+E   AssertionError: assert 'SCRAPER bug' in '  ! ESP-La Liga 2223: Expecting value ...'
+```
+
+The two that pass must pass both ways: a clean fetch never probes under
+either version, and `pull_understat.site_is_up` still answers.
+
+**R105: a health check for a shared source belongs in the package, not in
+the script that first needed it.** `site_is_up` sat in `pull_understat.py`
+for six weeks while `external.fetch` printed twenty unexplained decode
+errors against the same outage, and O77's producer then cached the silence.
+The check was written, correct, and unreachable. When a diagnostic answers
+"is this dependency healthy", every consumer of that dependency is a caller
+-- put it where they can reach it.
+
+Suite 306 -> **316, all green.**
 
 ---
 

@@ -27,6 +27,7 @@ import numpy as np
 import pandas as pd
 
 from . import config as C
+from . import understat          # O78: one shared outage probe
 
 LEAGUES = ["ESP-La Liga", "GER-Bundesliga", "ITA-Serie A", "FRA-Ligue 1",
            "ENG-Premier League"]
@@ -51,8 +52,43 @@ def _surname_key(name: str) -> str:
     return f"{parts[0][:1]}|{parts[-1]}" if len(parts) >= 2 else ""
 
 
+_SITE: tuple[bool, str] | None = None     # probed at most once per process
+_ANNOUNCED = False                        # ... and explained at most once
+
+
+def _site_down_reason() -> str | None:
+    """
+    One diagnosis for the whole run, or None if the site is serving (O78).
+
+    Memoised per process: twenty league-season fetches against one outage
+    should ask the site once, not twenty times. An outage that ends mid-run
+    will not be noticed until the next run, which is the same assumption
+    `pull_understat.py` makes and is harmless for a batch scrape.
+    """
+    global _SITE
+    if _SITE is None:
+        _SITE = understat.site_is_up()
+    up, why = _SITE
+    return None if up else why
+
+
 def fetch(season_code: str, leagues=LEAGUES) -> pd.DataFrame:
-    """Understat player-season stats for one season across several leagues."""
+    """
+    Understat player-season stats for one season across several leagues.
+
+    O78. Every failure here used to print `soccerdata`'s raw
+    `JSONDecodeError: Expecting value: line 1 column 1 (char 0)`, which reads
+    like a parser bug. During the M32 outage that produced twenty identical
+    lines across five leagues and four seasons, none of which named
+    understat.com -- and `run_g8.py` then cached the empty result and buried
+    even those (O77).
+
+    So the FIRST failure asks the site which it is. If the site is down the
+    remaining leagues are skipped: they cannot succeed, and nineteen more
+    attempts only lengthen the log. If the site is up the per-league error is
+    printed as before, because then it IS a scraper bug and the message is
+    the evidence.
+    """
     import logging
     logging.disable(logging.CRITICAL)
     import soccerdata as sd
@@ -64,7 +100,18 @@ def fetch(season_code: str, leagues=LEAGUES) -> pd.DataFrame:
             d["source_league"] = lg
             frames.append(d)
         except Exception as exc:          # a league may be unavailable
-            print(f"  ! {lg} {season_code}: {exc}")
+            down = _site_down_reason()
+            if down:
+                global _ANNOUNCED
+                if not _ANNOUNCED:
+                    _ANNOUNCED = True
+                    print(f"  ! understat.com is DOWN -- {down}\n"
+                          f"    NOT a scraper bug: wait and retry (M32). The "
+                          f"raw error soccerdata raises is: {exc}")
+                print(f"    skipping {season_code} ({len(leagues)} leagues)")
+                return pd.DataFrame()
+            print(f"  ! {lg} {season_code}: {exc}   "
+                  f"(understat.com is serving data, so this is a SCRAPER bug)")
     if not frames:
         return pd.DataFrame()
     return pd.concat(frames, ignore_index=True)

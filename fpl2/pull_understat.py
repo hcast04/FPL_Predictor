@@ -18,31 +18,27 @@ The existing pickle is never overwritten unless the new scrape is at least as
 large, so a partial read cannot destroy a good file.
 """
 from __future__ import annotations
-import re, sys, time, urllib.request
+import sys, time
 from pathlib import Path
 import pandas as pd
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from fpl2 import config as C          # noqa: E402  pins SOCCERDATA_DIR
+from fpl2 import understat            # noqa: E402  O78: shared outage probe
 
 SEASON, CODE = "2026-27", "2627"
 OUT = C.ROOT / "data" / "raw_extra" / f"understat_{SEASON}.pkl"
-UA = ("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
-      "(KHTML, like Gecko) Chrome/120 Safari/537.36")
 
 
 def site_is_up() -> tuple[bool, str]:
-    """Is understat.com serving data, or a holding page?"""
-    try:
-        r = urllib.request.urlopen(urllib.request.Request(
-            "https://understat.com/league/EPL/2026", headers={"User-Agent": UA}),
-            timeout=30)
-        html = r.read().decode("utf8", "ignore")
-    except Exception as e:                                    # noqa: BLE001
-        return False, f"{type(e).__name__}: {e}"
-    text = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", html)).strip()
-    if "JSON.parse" in html:
-        return True, "page carries embedded data"
-    return False, f"holding page ({len(html)}B): {text[:80]!r}"
+    """
+    Is understat.com serving data, or a holding page?
+
+    The body moved to `fpl2.understat.site_is_up` (O78) so `external.fetch`
+    could reach it too -- it was printing soccerdata's raw decode error
+    twenty times for what was one outage. Kept here as the name this script
+    has always called.
+    """
+    return understat.site_is_up()
 
 
 def main() -> int:
