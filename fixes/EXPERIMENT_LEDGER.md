@@ -6918,7 +6918,9 @@ error bar more than HALVED (MDE 97.4 -> 46.4), and it misses the house bar by
 5 points.
 
 **This is the documented inconsistency in our own criteria surfacing on a live
-result.** "Resolvable" is |mean| > 2.8*se, i.e. |t| > 2.8, which is STRICTER
+result.** *(O80 resolved it: 2.8 is the G -> infinity limit and the correct
+G = 8 factor is 3.261, so this misses by 12.7 rather than 5.1. The call below
+was right and its margin understated.)* "Resolvable" is |mean| > 2.8*se, i.e. |t| > 2.8, which is STRICTER
 than the G=8 t-bar of 2.36. A t of 2.49 falls in the window between them. By
 the standard this repo uses, it is not resolved, and it is NOT reported as
 resolved.
@@ -8334,6 +8336,130 @@ either.
 
 ---
 
+## O80 — the MDE ignored the degrees of freedom everything beside it uses
+
+S73b hit this on a live result and left it open: the XI-vs-armband ordering
+came in at t = 2.49, **SIGNIFICANT** against the G = 8 t-bar of 2.365 and
+**NOT RESOLVABLE** against an MDE of `2.8 * se`. The entry called it "the
+documented inconsistency in our own criteria", took the stricter reading,
+and never asked where 2.8 came from.
+
+**2.8 is z(0.975) + z(0.80) = 2.802** -- the 80%-power factor in the NORMAL
+limit, i.e. G -> infinity. `verify.clustered` uses `stats.t.ppf(0.975, G-1)`
+for the confidence interval and the t distribution for the p-value, and then
+one constant that ignores G entirely.
+
+### Two defects, and the second changes sign
+
+**1. CONCEPTUAL.** An MDE describes the DESIGN -- the smallest effect it
+would find 80% of the time -- and `measure.paired`'s own docstring says it
+is for setting a gate IN ADVANCE: *"a gate set below the MDE cannot be
+passed except by luck, and a gate set far above it wastes real effects."*
+`resolvable = |mean| > 2.8*se` turns it into a post-hoc pass/fail on an
+observed effect. An effect can be significant AND below its MDE without
+contradiction: it means the draw was favourable, or the truth sits near the
+detection limit. The two are not the same test and were being read as if
+they were.
+
+**2. NUMERIC, flipping sign at G = 5.**
+
+| G | df | t-bar | shipped | correct | shipped is |
+|---:|---:|---:|---:|---:|---|
+| 3 | 2 | 4.303 | 2.8 | **5.363** | **48% low -- and BELOW the t-bar** |
+| 4 | 3 | 3.182 | 2.8 | **4.161** | **33% low -- and BELOW the t-bar** |
+| 5 | 4 | 2.776 | 2.8 | 3.717 | 25% low |
+| 8 | 7 | 2.365 | 2.8 | 3.261 | 14% low |
+| 10 | 9 | 2.262 | 2.8 | 3.146 | 11% low |
+
+The invariant that breaks: **a power bar must exceed the significance bar at
+every G**, because detecting an effect 80% of the time is strictly harder
+than detecting it once. At G = 3 and G = 4 the shipped bar sits BELOW it, so
+a result can read "resolvable" while failing its own t-test. R32's early
+work ran at G = 3.
+
+Above G = 5 the error is the safe direction but still large: **every MDE
+this project has reported at eight seasons is 14% too small.**
+
+### The audit, with nothing transcribed
+
+`fpl2/run_mde_audit.py` re-derives every contrast in S72b and S73b from
+their cached frames under both bars. **18 contrasts, 1 changes verdict:**
+
+```
+S73b  xp - price_cap_only:  |11.5| clears 2.8*se = 10.8 but not 12.6.
+                            t = 2.98 against a t-bar of 2.365, so it stays
+                            SIGNIFICANT.
+```
+
+Everything else is unmoved. Every headline conclusion of S72b and S73b
+survives on both bars, and the ordering that started this stays unresolvable
+-- now missing by **12.7 rather than 5.1**, so S73b's call was right and its
+margin was understated.
+
+**The damage is small because this project's results sit far from the bar in
+both directions.** That is worth recording as negative knowledge: the
+constant was wrong for six weeks and almost nothing turned on it.
+
+### S50 is NOT affected, and shows why the conceptual point matters
+
+The chips result -- the strongest finding here -- is mean +119.8, t 3.04,
+G = 8, CI [+26.6, +213.0]. Reconstructing the SE two ways agrees to 0.01
+(39.41 from t, 39.41 from the interval). Then:
+
+    MDE 2.8*se   = 110.3   <- observed 119.8 is ABOVE it
+    MDE 3.261*se = 128.5   <- observed 119.8 is BELOW it
+    t 3.04 > t-bar 2.365   <- SIGNIFICANT
+
+S50's verdict rests on the t-bar and quotes no MDE, so nothing changes. And
+an effect below its own MDE is exactly what the wide CI [+27, +213] already
+said: the design was marginal for an effect this size. **That is not a
+refutation and must not be read as one.**
+
+### The fix, and what it deliberately does not touch
+
+`verify.mde_factor(G)` returns `t(0.975, G-1) + t(0.80, G-1)`.
+`verify.clustered` now also returns `mde_t`, `resolvable_t`, `crit` and
+`significant`. **`mde` and `resolvable` keep the shipped 2.8**, so every
+recorded result still reproduces -- the correction sits alongside rather
+than rewriting history.
+
+**NOT DONE, and it is the bigger problem.** `2.8 * se` is hard-coded in 15+
+places and `clustered()` is **COPY-PASTED into eight files** -- `verify.py`
+plus `run_managers.py`, `run_us_stale.py`, `run_formation.py`,
+`run_form_blend.py`, `run_stale_mask.py`, `run_xi_signal.py`,
+`run_xi_decomp.py`. The house statistic has no single definition, so there
+was no single place to correct. Only `verify.clustered` reports `mde_t`.
+Sweeping the seven scripts would change numbers their ledger entries were
+written against: that is a decision about the ledger, not a bug fix, and it
+is the user's to make.
+
+### Negative control -- weak, and for once irreducibly so
+
+10 tests. Against the pre-O80 module, 9 fail and 1 passes -- but every
+failure is `AttributeError: no attribute 'mde_factor'` or `KeyError:
+'mde_t'`. **This is R103's weak kind and here it cannot be improved**, for a
+reason worth distinguishing from O74 and O76: there is no old BEHAVIOUR to
+provoke. The defect is that a correct quantity was absent, not that an
+existing one misbehaved, so no harness can make the old code compute
+`mde_t` wrongly.
+
+The evidence is therefore mathematical and empirical rather than a failing
+test: 2.8 is demonstrably the z-limit, the power-bar-exceeds-significance-bar
+invariant demonstrably fails at G = 3 and 4, and the audit finds one real
+verdict change in cached data. The one test that passes both ways is the
+backward-compatibility guarantee, which is what it is for.
+
+**R107: a power threshold and a significance threshold are different tests,
+and only one of them judges a result.** Report the MDE to decide whether an
+experiment is worth running and where to set its gate; decide the outcome on
+the t-bar. An effect that is significant and below its MDE is a real finding
+from a marginal design -- say both, and do not let the stricter-sounding
+number silently become the verdict. And when a bar is a constant, check what
+it is a limit of: 2.8 is correct only with infinitely many clusters, and
+this project has never had more than ten.
+
+---
+
 # Appendix — script index
 
 | Script | Answers |
@@ -8395,3 +8521,4 @@ either.
 | `fpl2/run_formation.py` | Formation vs selection: what actually breaks 2024-25 (S75, M40) |
 | `fpl2/run_gw_review.py` | Score a finished gameweek's live forecast against what happened (S76, R102) |
 | `fpl2/run_regret_bench.py` | Where does a 15-gameweek regret stretch sit in the 8-season null? (O79, R106) |
+| `fpl2/run_mde_audit.py` | Is the MDE constant right, and what changes if not? (O80, R107) |

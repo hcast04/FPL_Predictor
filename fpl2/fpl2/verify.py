@@ -214,8 +214,62 @@ def strictly_lagged(frame: pd.DataFrame, group: str, source: str,
 # --------------------------------------------------------------------------
 # R32 -- cluster by season, and always report the MDE
 # --------------------------------------------------------------------------
+def mde_factor(G: int) -> float:
+    """
+    The factor an MDE multiplies the SE by, with G clusters (O80).
+
+    MDE = se * (t_{0.975, G-1} + t_{0.80, G-1}): the smallest true effect a
+    design detects 80% of the time at alpha = 0.05, on the SAME degrees of
+    freedom the p-value and the CI already use.
+
+    The shipped constant is **2.8**, which is z(0.975) + z(0.80) = 2.802 --
+    the G -> infinity limit. It ignores G entirely while `clustered` three
+    lines below correctly puts t on G-1 df for p and for the interval. With
+    the cluster counts this project actually uses:
+
+        G     t-bar     2.8     correct     the 2.8 bar is
+        3     4.303     2.8       5.363     BELOW the t-bar: anti-conservative
+        4     3.182     2.8       4.161     BELOW the t-bar: anti-conservative
+        5     2.776     2.8       3.717     above the t-bar, 25% too small
+        8     2.365     2.8       3.261     above the t-bar, 16% too small
+       10     2.262     2.8       3.146     above the t-bar, 11% too small
+
+    So the direction of the error FLIPS at G = 5. At G = 3 an effect at
+    t = 3.5 reads "resolvable" while failing its own significance test; at
+    G = 8 every reported MDE is 16% too small.
+
+    Returns the correct factor. `clustered` reports both, and the shipped
+    `mde` field is left on 2.8 so that every recorded result stays
+    reproducible -- the correction is `mde_t`.
+    """
+    if G < 2:
+        raise VerificationError(f"mde_factor: G = {G}; need at least 2 clusters")
+    return float(stats.t.ppf(0.975, G - 1) + stats.t.ppf(0.80, G - 1))
+
+
 def clustered(diff, groups, scale: float = 1.0) -> dict:
-    """Season-clustered mean, t, p, CI and MDE. G-1 degrees of freedom."""
+    """
+    Season-clustered mean, t, p, CI and MDE. G-1 degrees of freedom.
+
+    O80. Two bars live in this return value and they are NOT the same test:
+
+      * `t` against `stats.t.ppf(0.975, G-1)` asks *is this distinguishable
+        from zero* -- inference, about the effect observed;
+      * `mde` asks *what is the smallest effect this design would reliably
+        find* -- power, about the design, and properly read BEFORE the run
+        when setting a gate (which is what `measure.paired`'s docstring says
+        it is for).
+
+    `resolvable` turns the second into a post-hoc pass/fail on an observed
+    effect, which is a category error: an effect can be significant and
+    still sit below the MDE, and that is not a contradiction -- it means the
+    draw was favourable or the true effect is near the detection limit.
+    S50's chips result is exactly there and is not weakened by it.
+
+    `mde`/`resolvable` keep the shipped 2.8 so recorded numbers reproduce.
+    `mde_t`/`resolvable_t` use `mde_factor(G)`, which is the same quantity
+    computed on the df everything else here already uses.
+    """
     d = np.asarray(diff, float) * scale
     g = np.asarray(groups)
     ok = np.isfinite(d)
@@ -235,4 +289,11 @@ def clustered(diff, groups, scale: float = 1.0) -> dict:
             "p": 2 * (1 - stats.t.cdf(abs(t), G - 1)),
             "ci_lo": mean - crit * se, "ci_hi": mean + crit * se,
             "mde": 2.8 * se, "wins": wins,
-            "resolvable": bool(abs(mean) > 2.8 * se)}
+            "resolvable": bool(abs(mean) > 2.8 * se),
+            # O80: the same quantity on G-1 df, which is what the p and the
+            # CI above already use. `significant` is the inference bar and
+            # is the one a VERDICT should rest on.
+            "crit": float(crit),
+            "mde_t": float(mde_factor(G) * se),
+            "resolvable_t": bool(abs(mean) > mde_factor(G) * se),
+            "significant": bool(abs(t) > crit)}
