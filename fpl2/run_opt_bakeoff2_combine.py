@@ -14,6 +14,7 @@ import pandas as pd
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from run_bakeoff_score import cluster                                # noqa: E402
 from fpl2 import config as C                                         # noqa: E402
+from fpl2 import verify                                          # noqa: E402  O82
 
 SCRATCH = C.SCRATCH          # O68: was /tmp/bakeoff, which /tmp clears
 
@@ -47,10 +48,11 @@ def report(M, ref_name, title, key):
         gg = j.index.get_level_values("season").to_numpy()
         m, se, tt, pp, lo, hi = cluster(d, gg)
         w = sum(1 for _, dd in pd.Series(d).groupby(gg) if dd.mean() > 0)
-        out.append({"arm": a, "mean": m, "t": tt, "p": pp, "mde": 2.8 * se,
+        mde = verify.mde_factor(len(np.unique(gg))) * se    # O82: G-aware
+        out.append({"arm": a, "mean": m, "t": tt, "p": pp, "mde": mde,
                     "wins": w})
         print(f"{a:<14}{m:>+9.1f}{tt:>8.2f}{pp:>8.3f}"
-              f"{f'[{lo:+.1f}, {hi:+.1f}]':>20}{2.8*se:>8.1f}  {w}/{G}")
+              f"{f'[{lo:+.1f}, {hi:+.1f}]':>20}{mde:>8.1f}  {w}/{G}")
     return pd.DataFrame(out)
 
 

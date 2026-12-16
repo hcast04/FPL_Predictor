@@ -21,6 +21,7 @@ import numpy as np, pandas as pd
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from scipy import stats                                          # noqa: E402
 from fpl2 import config as C, data, measure, optimise            # noqa: E402
+from fpl2 import verify                                          # noqa: E402  O82
 
 SCRATCH = C.SCRATCH          # O68: was /tmp/bakeoff, which /tmp clears
 BAKE = SCRATCH / "bake"
@@ -54,14 +55,15 @@ ENSEMBLES = {
 
 
 def cluster(d, g):
-    """Season-clustered mean, t, p and CI. G-1 df. See ledger R32."""
-    d = np.asarray(d, float); g = np.asarray(g)
-    n = len(d); db = d.mean(); G = len(np.unique(g))
-    ss = sum((d[g == k] - db).sum() ** 2 for k in np.unique(g))
-    se = np.sqrt((G / (G - 1)) * ss / n ** 2)
-    t = db / se if se > 0 else np.nan
-    crit = stats.t.ppf(0.975, G - 1)
-    return db, se, t, 2 * (1 - stats.t.cdf(abs(t), G - 1)), db - crit * se, db + crit * se
+    """
+    Season-clustered mean, se, t, p and CI. G-1 df. See ledger R32.
+
+    Delegates to `verify.clustered` (O82). Five other scripts import this
+    name -- run_opt_bakeoff, run_opt_bakeoff2, run_opt_bakeoff2_combine,
+    run_opt_horizon, run_captain_blend -- so the 6-tuple shape is fixed.
+    """
+    r = verify.clustered(d, g)
+    return r["mean"], r["se"], r["t"], r["p"], r["ci_lo"], r["ci_hi"]
 
 
 def load():
@@ -213,10 +215,11 @@ def main():
         elif hi < 0 and mean < -MDE_GATE: v = "WORSE"
         elif abs(mean) < MDE_GATE and lo < 0 < hi: v = "equivalent"
         else: v = "inconclusive"
-        res.append({"arm": a, "mean": mean, "se": se, "mde": 2.8 * se, "t": tt,
+        mde = verify.mde_factor(len(np.unique(g))) * se     # O82: G-aware
+        res.append({"arm": a, "mean": mean, "se": se, "mde": mde, "t": tt,
                     "p": p, "lo": lo, "hi": hi, "wins": wins, "verdict": v})
         print(f"{a:<14}{mean:>+9.1f}{tt:>8.2f}{p:>8.3f}"
-              f"{f'[{lo:+.1f}, {hi:+.1f}]':>20}{2.8*se:>7.1f}  {wins:>5}/8   {v}",
+              f"{f'[{lo:+.1f}, {hi:+.1f}]':>20}{mde:>7.1f}  {wins:>5}/8   {v}",
               flush=True)
     pd.DataFrame(res).to_pickle(SCRATCH / f"metric1_res_{REF}.pkl")
 

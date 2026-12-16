@@ -29,6 +29,7 @@ import numpy as np, pandas as pd
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from scipy import stats                                          # noqa: E402
 from fpl2 import chips, config as C, data, measure, optimise     # noqa: E402
+from fpl2 import verify                                          # noqa: E402  O82
 
 SEEDS, K = 0, 6
 SWEEP = (0.0, 1.0, 2.0, 4.0, 8.0, 16.0)
@@ -106,14 +107,17 @@ def main():
         cl = g.groupby("season")["loss"].mean()
         se = cl.std() / np.sqrt(len(cl)) if len(cl) > 1 else np.nan
         print(f'{str(b):<13}{len(g):>7,}{g.pts.mean():>9.1f}{g["clean"].mean():>10.1f}'
-              f'{g.loss.mean():>8.1f}{se:>7.1f}{2.8*se:>7.1f}{len(cl):>4}')
+              f'{g.loss.mean():>8.1f}{se:>7.1f}'
+              # O82: G-aware. These bands have G = 10 or fewer seasons.
+              f'{(verify.mde_factor(len(cl)) * se if len(cl) > 1 else float("nan")):>7.1f}'
+              f'{len(cl):>4}')
     for lo in (3, 4, 6):
         cl = E[E.my_blank >= lo].groupby("season")["loss"].mean()
         se = cl.std() / np.sqrt(len(cl))
         t = cl.mean() / se
         print(f'\n  {lo}+ blanks: loss {cl.mean():.1f}, se {se:.1f}, t {t:.2f}, '
               f'p {2*(1-stats.t.cdf(abs(t), len(cl)-1)):.4f}, G {len(cl)}, '
-              f'{"RESOLVABLE" if abs(cl.mean()) > 2.8*se else "not resolvable"}')
+              f'{"RESOLVABLE" if abs(cl.mean()) > verify.mde_factor(len(cl)) * se else "not resolvable"}')
     h = E[E.my_blank >= 4].groupby(["season", "gameweek"]).size().reset_index()
     print(f'\n  frequency: {len(h)} four-plus-blank weeks over {E.season.nunique()} '
           f'seasons = {len(h)/E.season.nunique():.1f}/season')

@@ -30,6 +30,7 @@ from pathlib import Path
 import numpy as np, pandas as pd
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from fpl2 import config as C, measure, optimise                      # noqa: E402
+from fpl2 import verify                                          # noqa: E402  O82
 from run_bakeoff_score import cluster, load, HOLDOUTS                # noqa: E402
 
 SCRATCH = C.SCRATCH          # O68: was /tmp/bakeoff, which /tmp clears
@@ -131,10 +132,11 @@ def main():
         gg = j.index.get_level_values("season").to_numpy()
         m, se, tt, pp, lo, hi = cluster(d, gg)
         wins = sum(1 for _, dd in pd.Series(d).groupby(gg) if dd.mean() > 0)
+        mde = verify.mde_factor(len(np.unique(gg))) * se    # O82: G-aware
         out.append({"rule": name, "mean": m, "t": tt, "p": pp, "lo": lo,
-                    "hi": hi, "mde": 2.8 * se, "wins": wins})
+                    "hi": hi, "mde": mde, "wins": wins})
         print(f"{name:<16}{m:>+9.1f}{tt:>8.2f}{pp:>8.3f}"
-              f"{f'[{lo:+.1f}, {hi:+.1f}]':>20}{2.8*se:>7.1f}  {wins}/8", flush=True)
+              f"{f'[{lo:+.1f}, {hi:+.1f}]':>20}{mde:>7.1f}  {wins}/8", flush=True)
     pd.DataFrame(out).to_pickle(SCRATCH / f"opt_captain_res{SUF}.pkl")
 
     print("\n" + "=" * 78)

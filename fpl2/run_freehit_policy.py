@@ -29,6 +29,7 @@ import numpy as np, pandas as pd
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from scipy import stats                                            # noqa: E402
 from fpl2 import chips as chips_mod                                # noqa: E402
+from fpl2 import verify                                          # noqa: E402  O82
 from fpl2 import (config as C, data, features, measure, model,     # noqa: E402
                   rates, simulate, team)
 from sklearn.pipeline import make_pipeline                         # noqa: E402
@@ -54,15 +55,14 @@ class _WP:
 
 
 def cluster(d, g, scale=1.0):
-    d = np.asarray(d, float) * scale; g = np.asarray(g)
-    ok = np.isfinite(d); d, g = d[ok], g[ok]
-    n, G = len(d), len(np.unique(g)); mu = d.mean()
-    ss = sum((d[g == k] - mu).sum() ** 2 for k in np.unique(g))
-    se = np.sqrt((G / (G - 1)) * ss / n ** 2)
-    t = mu / se if se > 0 else np.nan
-    return {"mean": mu, "se": se, "t": t,
-            "p": 2 * (1 - stats.t.cdf(abs(t), G - 1)), "G": G,
-            "mde": 2.8 * se, "wins": sum(1 for k in np.unique(g) if d[g == k].mean() > 0)}
+    """
+    Season-clustered statistics. Delegates to `verify.clustered` (O82).
+
+    Its `mde` is now G-aware (O80/O81), so S66's reported MDEs of 7.9-9.1
+    become 1.1645x larger at G = 8. S66's verdict -- nothing resolvable,
+    every effect under 3.5 -- only strengthens.
+    """
+    return verify.clustered(d, g, scale=scale)
 
 
 def main():

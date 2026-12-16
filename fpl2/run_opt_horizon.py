@@ -30,6 +30,7 @@ from pathlib import Path
 import numpy as np, pandas as pd
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from fpl2 import config as C, measure, simulate                     # noqa: E402
+from fpl2 import verify                                          # noqa: E402  O82
 from run_bakeoff_score import cluster, load, HOLDOUTS                # noqa: E402
 
 SCRATCH = C.SCRATCH          # O68: was /tmp/bakeoff, which /tmp clears
@@ -76,9 +77,10 @@ def main():
         gg = j.index.get_level_values("season").to_numpy()
         m, se, tt, pp, lo, hi = cluster(d, gg)
         w = sum(1 for _, dd in pd.Series(d).groupby(gg) if dd.mean() > 0)
-        out.append({"h": h, "mean": m, "t": tt, "p": pp, "mde": 2.8 * se, "wins": w})
+        mde = verify.mde_factor(len(np.unique(gg))) * se    # O82: G-aware
+        out.append({"h": h, "mean": m, "t": tt, "p": pp, "mde": mde, "wins": w})
         print(f"{h:>4}{m:>+10.1f}{tt:>8.2f}{pp:>8.3f}"
-              f"{f'[{lo:+.1f}, {hi:+.1f}]':>22}{2.8*se:>8.1f}  {w}/8", flush=True)
+              f"{f'[{lo:+.1f}, {hi:+.1f}]':>22}{mde:>8.1f}  {w}/8", flush=True)
     pd.DataFrame(out).to_pickle(SCRATCH / "opt_horizon_res.pkl")
     print("\nabsolute season total per horizon:")
     t = M.groupby(["h", "season"])["value"].mean().unstack()

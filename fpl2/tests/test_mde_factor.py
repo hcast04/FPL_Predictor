@@ -13,6 +13,7 @@ result can read "resolvable" while failing its own t-test.
 from __future__ import annotations
 
 import numpy as np
+from pathlib import Path
 import pytest
 from scipy import stats
 
@@ -199,3 +200,63 @@ def test_run_formation_keeps_its_own_default_scale():
     d, g = _diff(G=8)
     assert mod.clustered(d, g)["mean"] == pytest.approx(
         verify.clustered(d, g, scale=38.0)["mean"])
+
+
+# --- O82: the cluster() family --------------------------------------------
+
+CLUSTER_SHAPES = {
+    "run_ablation": ("mean", "t", "p", "ci_lo", "ci_hi"),
+    "run_o50": ("mean", "t", "p", "ci_lo", "ci_hi"),
+    "run_template": ("mean", "t", "p", "ci_lo", "ci_hi"),
+    "run_us_features": ("mean", "se", "t", "p", "ci_lo", "ci_hi", "G"),
+    "run_bakeoff_score": ("mean", "se", "t", "p", "ci_lo", "ci_hi"),
+    "run_chips10": ("mean", "t", "p", "ci_lo", "ci_hi", "G"),
+}
+
+
+@pytest.mark.parametrize("name,shape", sorted(CLUSTER_SHAPES.items()))
+def test_cluster_tuple_shape_is_preserved(name, shape):
+    """
+    Five variants returned five different tuples and the call sites unpack
+    them positionally. Change a shape and the caller silently binds `p` to
+    `se`.
+    """
+    mod = _load(name)
+    d, g = _diff(G=8)
+    got = mod.cluster(d, g)
+    assert len(got) == len(shape), f"{name}: tuple length changed"
+    want = verify.clustered(d, g)
+    for value, key in zip(got, shape):
+        assert value == pytest.approx(want[key]), f"{name}: {key} diverged"
+
+
+def test_freehit_policy_cluster_delegates():
+    mod = _load("run_freehit_policy")
+    d, g = _diff(G=8)
+    got, want = mod.cluster(d, g), verify.clustered(d, g)
+    for k in ("mean", "se", "t", "p", "G", "mde", "mde_z"):
+        assert got[k] == pytest.approx(want[k])
+
+
+def test_chips10_exposes_no_mde_so_s50_is_untouched():
+    """
+    S50 is the project's strongest finding. Its producer never computed an
+    MDE -- the verdict rests on the t-bar -- so O80/O81/O82 cannot move it.
+    """
+    mod = _load("run_chips10")
+    d, g = _diff(G=8)
+    assert len(mod.cluster(d, g)) == 6
+    src = (Path(__file__).resolve().parents[1] / "run_chips10.py").read_text()
+    assert "mde" not in src.lower().split("def cluster(")[1].split("\ndef ")[0]
+
+
+@pytest.mark.parametrize("name", sorted(
+    set(CLUSTER_SHAPES) | {"run_freehit_policy", "run_opt_bakeoff",
+                           "run_opt_horizon", "run_opt_bakeoff2",
+                           "run_opt_bakeoff2_combine", "run_captain_blend",
+                           "run_freehit"}))
+def test_no_cluster_script_hard_codes_the_constant(name):
+    from pathlib import Path as _P
+    src = (_P(__file__).resolve().parents[1] / f"{name}.py").read_text()
+    assert "2.8 * se" not in src and "2.8*se" not in src, \
+        f"{name}: still hard-codes the G -> infinity constant"

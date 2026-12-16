@@ -8526,8 +8526,10 @@ Mapping it properly found a **second family under a different name**:
 | `cluster()` | run_ablation, run_bakeoff_score, run_chips10, run_freehit_policy, run_o50, run_template, run_us_features -- **five distinct variants** |
 | inline `2.8 * se` | run_opt_bakeoff, run_opt_bakeoff2, run_opt_bakeoff2_combine, run_opt_horizon, run_captain_blend, run_freehit |
 
-**Fifteen copies of one statistic across fourteen files.** Only the first
-family is swept. The second is NOT a casual follow-on: `run_chips10.py` is
+**Fifteen copies of one statistic across fourteen files.** *(O82 swept the
+second family and corrected this count: five of those fourteen only IMPORT
+`cluster` from `run_bakeoff_score`, so it is seven definitions in five
+variants.)* Only the first family is swept here. The second is NOT a casual follow-on: `run_chips10.py` is
 S50's producer -- the project's strongest finding -- and `run_freehit_policy.py`
 is S66's. Sweeping those is a separate decision.
 
@@ -8579,6 +8581,95 @@ right, because the same constant is a correct large-df limit there and a
 wrong small-G approximation everywhere else. A find-and-replace would have
 broken the only call site that was already correct. Ask what makes each
 occurrence wrong before touching any of them.
+
+---
+
+## O82 — the second family, and S50 was never at risk
+
+O81 swept `clustered()` and reported a second family under the name
+`cluster()` as outstanding, flagging it as "not a casual edit" because
+`run_chips10.py` produces S50. Swept now, and the risk was smaller than the
+flag suggested — for a reason worth stating.
+
+### The census, corrected again
+
+O81 counted "fifteen copies across fourteen files". Five of those files are
+not copies: `run_opt_bakeoff`, `run_opt_bakeoff2`,
+`run_opt_bakeoff2_combine`, `run_opt_horizon` and `run_captain_blend` all
+`from run_bakeoff_score import cluster`. The true count is **seven
+`cluster()` definitions in five variants**, plus eight inline `2.8 * se`
+call sites.
+
+| variant | files | returns |
+|---|---|---|
+| A | run_ablation, run_o50, run_template | `(mean, t, p, lo, hi)` — **no se** |
+| B | run_us_features | `(mean, se, t, p, lo, hi, G)` |
+| C | run_bakeoff_score | `(mean, se, t, p, lo, hi)` |
+| D | run_chips10 | `(mean, t, p, lo, hi, G)` — **no se** |
+| E | run_freehit_policy | dict, with `mde` |
+
+Four of the five return **positionally-unpacked tuples of different
+lengths**, so a shape change would silently bind `p` to `se` at a call site.
+Each shape is preserved exactly and pinned by a test.
+
+### S50 was never at risk, and the reason is in variant D
+
+**`run_chips10.cluster` returns no `se` and computes no MDE.** Neither do
+variants A. The MDE defect in this family lives only in `run_bakeoff_score`
+(at its call site), `run_freehit_policy` (in its dict) and the eight inline
+sites.
+
+So the project's strongest finding -- chips at +119.8, t 3.04, CI
+[+26.6, +213.0] -- is **numerically untouched by O80, O81 and O82 alike**,
+because its producer never computed the quantity that was wrong. O80 said
+S50's verdict rests on the t-bar; this confirms it at the level of the code
+rather than the write-up. There is a test asserting `run_chips10` exposes no
+MDE, so a future edit cannot quietly introduce one.
+
+### What does move
+
+`run_freehit_policy` is S66's producer. Its reported MDEs of 7.9-9.1 become
+**1.1645x larger** at G = 8, i.e. 9.2-10.6. S66's verdict -- *nothing is
+resolvable, every effect under 3.5* -- only strengthens. The same applies to
+the bakeoff family's tables and to S65's blank-cost bands in `run_freehit`,
+where G is 10 and the ratio is 1.1234. **No recorded verdict in this family
+reverses.**
+
+### Verified identical where it must be
+
+Each of the seven ORIGINAL definitions was exec'd from backup and compared
+against its delegation on two real S72b contrasts and three synthetic
+cluster counts (G = 3, 8, 10):
+
+```
+mean, se, t, p, ci_lo, ci_hi:  max |difference| = 0.00e+00   all 7, all cases
+mde (run_freehit_policy only): ratio exactly mde_factor(G) / 2.8
+```
+
+After the sweep, `grep "2.8 * se"` across `fpl2/` returns nothing outside
+`verify.py` (where it is the retained legacy `mde_z`), `measure.paired`
+(where it is CORRECT — large df, see R108) and the audit and test files that
+discuss it.
+
+### Negative control
+
+21 new tests, 47 in the file. Restoring all thirteen originals: **9 fail, 38
+pass.** One is a real wrong value -- `run_freehit_policy: mde 0.667 vs
+0.777`, the G = 8 ratio again -- and eight are source-text assertions that
+the constant is gone. The thirty-eight that pass include every tuple-shape
+test, which is correct: **those must pass both ways**, since preserving the
+shapes is the guarantee being made.
+
+That split is honest rather than impressive. The shape tests cannot fail
+against the old code because the old code is what defined the shapes; their
+value is forward, against the next edit.
+
+### Where the statistic now lives
+
+One definition: `verify.clustered`. Fourteen call sites reach it, through
+`clustered()` (O81), `cluster()` (O82) or directly. `measure.paired` keeps
+its own 2.8 deliberately, per R108.
+
 
 ---
 

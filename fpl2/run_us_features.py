@@ -22,6 +22,7 @@ import numpy as np, pandas as pd
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from scipy import stats
 from fpl2 import config as C, data, features, measure, model, rates, simulate, team, understat as un  # noqa: E402
+from fpl2 import verify                                          # noqa: E402  O82
 from sklearn.pipeline import make_pipeline
 from sklearn.impute import SimpleImputer
 from sklearn.preprocessing import StandardScaler
@@ -43,13 +44,16 @@ class _WP:
 
 
 def cluster(d, g):
-    d = np.asarray(d, float); g = np.asarray(g)
-    n = len(d); db = d.mean(); G = len(np.unique(g))
-    ss = sum((d[g == k] - db).sum() ** 2 for k in np.unique(g))
-    se = np.sqrt((G / (G - 1)) * ss / n ** 2)
-    t = db / se if se > 0 else np.nan
-    crit = stats.t.ppf(0.975, G - 1)
-    return db, se, t, 2 * (1 - stats.t.cdf(abs(t), G - 1)), db - crit * se, db + crit * se, G
+    """
+    Season-clustered statistics. Delegates to `verify.clustered` (O82).
+
+    One of seven `cluster()` definitions in five variants, all returning
+    different shapes. The SHAPE here is preserved exactly; only the
+    implementation moved. `verify.clustered` additionally drops non-finite
+    rows and refuses G < 2, neither of which this caller ever hit.
+    """
+    r = verify.clustered(d, g)
+    return (r["mean"], r["se"], r["t"], r["p"], r["ci_lo"], r["ci_hi"], r["G"])
 
 
 def main():
