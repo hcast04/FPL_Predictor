@@ -8671,6 +8671,141 @@ One definition: `verify.clustered`. Fourteen call sites reach it, through
 its own 2.8 deliberately, per R108.
 
 
+## O83 — the transfer policy breaks ties by iteration order; on this bench it costs nothing
+
+### How it surfaced
+
+The user asked why Muharemović was sold in GW15 and bought back in GW16, and
+whether that was a flip-flop. Replaying the GW15 decision from the archived
+forecast (O76's archive, which made the replay possible at all) against the
+GW14 squad answered the question and then raised a better one.
+
+**The flip-flop reading was wrong.** It is not a round trip: across the two
+weeks the squad's net change is N.Williams out, Thiaw in, with Muharemović
+held throughout. Nor was the GW15 sale myopic — the horizon agreed with it:
+
+| swap, decided at GW15 | that week | GW15-18 |
+|---|---|---|
+| Muharemović → Thiaw (taken) | +1.18 | **+2.11** |
+| N.Williams → Thiaw | +1.18 | +1.73 |
+
+And it was right ex post: both scored 8 in GW15, but without the transfer
+Muharemović (projected 1.64) would have been benched and N.Williams started
+and scored 1. That is the +7 S76 recorded. The buy-back is a genuine update:
+Muharemović's GW16 estimate moved 3.07 → 4.08 on GW15's data.
+
+### What the replay found instead
+
+The top of the GW15 table is a **three-way tie, exact to machine precision**:
+
+```
+rank_wk  rank_hz   out          in     spend   gain      hz_gain
+   1       11      Muharemović  Thiaw  £-0.4m  +1.1836   +2.11
+   2       33      Truffert     Thiaw  £-0.5m  +1.1836   +1.39
+   3       19      N.Williams   Thiaw  £+0.1m  +1.1836   +1.73
+```
+
+The gains are identical because `plan_gw.py` scores a swap as a re-optimised
+**XI+captain** total: Thiaw enters the XI and the displaced defender drops to
+the bench either way, so *which* defender is sold does not move the number.
+`plan_gw.py` then takes `T.iloc[0]` after `sort_values("gain")`. Pandas' sort
+is stable, so **the winner is decided by squad iteration order**. The horizon
+column across that tie spans +1.39 to +2.11 — a 0.72 xp range the tie-break
+is blind to.
+
+It landed on the best of the three. That was luck, not policy.
+
+GW16 ties at the top too: `N.Williams → Muharemović` and
+`Thiaw → Muharemović`, both +1.12. Two live weeks observed, tied in both.
+
+### The bench, and the ceiling argument
+
+`run_tiebreak.py`, 8 holdout seasons. Rather than design a tie-break and test
+it, this measures an **oracle**: among tied swaps take whichever ends up
+scoring most, with full hindsight. No real rule can beat the oracle, so if the
+oracle fails, every real rule fails at once and none needs building.
+
+| season | shipped | oracle | gain | ties | transfers |
+|---|---|---|---|---|---|
+| 2018-19 | 2002 | 2002 | +0 | 0 | 37 |
+| 2019-20 | 1801 | 1801 | +0 | 0 | 36 |
+| 2020-21 | 1957 | 1990 | **+33** | 1 | 36 |
+| 2021-22 | 1951 | 1951 | +0 | 2 | 37 |
+| 2022-23 | 2065 | 2065 | +0 | 0 | 35 |
+| 2023-24 | 2137 | 2137 | +0 | 1 | 37 |
+| 2024-25 | 2194 | 2242 | **+48** | 1 | 37 |
+| 2025-26 | 2055 | 2055 | +0 | 1 | 37 |
+
+Ties: **6 of 292 committed transfers (2.1%)**, three of exactly two options
+and three of three or more. Every one is the same shape — one incoming
+player, two or three equally-rated players to sell.
+
+```
+oracle ceiling  +10.1 pts/season   (sd 19.2, 2/8 seasons improved)
+clustered se     6.8 | t 1.49 | p 0.179
+MDE (t-bar, 7 df) 22.1             [old 2.8 bar: 19.0]
+R1 noise floor   150.0
+```
+
+**REFUTED.** The ceiling is ~15x below the floor. It is also non-negative by
+construction — a max over branches — so the true figure for any real rule is
+lower still. That asymmetry is what makes an oracle safe to refute with and
+useless to confirm with.
+
+### What this does NOT establish
+
+The bench is `simulate.simulate_season`, whose greedy scores a swap as
+`top[signal] - out[signal]`: a **per-player difference**. Ties there need two
+owned players with bit-identical signal, which happens only through blanked
+players pinned at exactly 0.0 — hence 2.1%.
+
+`plan_gw.py` scores a swap as a **re-optimised XI+captain total**, where ties
+are *structural* rather than coincidental: every swap of a bench player gains
+the same by construction. Both live weeks on record tied at the top.
+
+These are different statistics and they tie at different rates, so a null on
+one is not a null on the other. **This result does not clear `plan_gw.py`.**
+Testing that needs the XI+captain objective ported into the simulator as a
+policy arm — a real experiment, not a sort key.
+
+### Controls
+
+`run_season(panel, {})` must reproduce `simulate_season`'s season total AND
+its transfer log, every season. It does, in all eight. That control earned its
+keep immediately: the first draft debited the bank with the season-first cost
+instead of the gameweek cost, handing the policy money it never had and
+inflating 2018-19 by **+109** before any figure was reported.
+
+23 new tests, suite 363 → 386. Five negative controls, each reverting the FIX
+rather than an artefact (R81):
+
+| reverted | fails | symptom |
+|---|---|---|
+| incoming debited at season-first cost | 2 | replay diverges from `simulate_season` under price drift |
+| tie tolerance 1e-12 → 1e-6 | 1 | gains 1e-9 apart counted as tied |
+| shipped pick read from sorted order | 1 | tie winner no longer iteration order |
+| `min_gain` made inclusive | 1 | a swap worth exactly 0.30 is taken |
+| `_usable` weakened to a type check | 1 | a wrong-season cache accepted |
+
+Worth stating: under the cost reversion the four *drift-free* control seeds
+still **pass**, because constant prices make the bug invisible. Only the
+`price_drift=True` variant catches it. A control that cannot see the failure
+is not a control, and the seed count was hiding that.
+
+Two tie tests were vacuous on first write — no synthetic season tied in 40
+seeds, since random xp never ties exactly. Replaced with `tie_panel()`, which
+reproduces the real mechanism (two owned defenders of identical price, both
+blanked) and asserts the tie occurred, so the fixture fails loudly rather than
+skipping.
+
+**R109: a null measured on one gain function says nothing about a different
+gain function, however similar the policy wrapped around it.** The simulator
+and the live planner both "take the best single transfer"; they disagree on
+what *best* means, and the disagreement is exactly where the ties live. R27
+forbids borrowing a threshold between statistics; this is the same error one
+level up — borrowing a whole verdict.
+
+
 ---
 
 # Appendix — script index
@@ -8735,3 +8870,4 @@ its own 2.8 deliberately, per R108.
 | `fpl2/run_gw_review.py` | Score a finished gameweek's live forecast against what happened (S76, R102) |
 | `fpl2/run_regret_bench.py` | Where does a 15-gameweek regret stretch sit in the 8-season null? (O79, R106) |
 | `fpl2/run_mde_audit.py` | Is the MDE constant right, and what changes if not? (O80, R107) |
+| `fpl2/run_tiebreak.py` | How often does the greedy face an exact tie, and what is breaking it worth? (O83, R109) |
