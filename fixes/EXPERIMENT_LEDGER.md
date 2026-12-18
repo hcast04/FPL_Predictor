@@ -8977,6 +8977,115 @@ O70's "at `717943b` the repo held 126 files" now reads 19 at `0849130`: the
 before 2026-10-23 -- is unaffected. A bundle of the pre-rewrite history is
 kept outside version control.
 
+## O85 — the planner is chip-blind, cash-blind, and exactly one week long
+
+Found in live use at the GW16 deadline, by the user, after I had passed the
+wrong ranking through twice. Three separate blind spots, one root.
+
+### 1. Chip-blind
+
+`run_live_chip.py` said `policy says: bboost`. `plan_gw.py` then ranked every
+transfer on `optimise.best_xi` -- eleven players plus captain. **Under Bench
+Boost all fifteen score**, so the objective the planner optimised was not the
+objective the week would be scored on.
+
+The size of it, GW16 with the squad as owned:
+
+```
+no transfer, XI + captain : 48.09
+no transfer, all 15 + captain : 60.81      (the bench is worth 12.71)
+```
+
+The ranking moves, not just the magnitudes. GW16-19 totals:
+
+| out → in | XI-only | with BB | bank after |
+|---|---:|---:|---|
+| Tavernier → Gibbs-White | +2.84 | **+3.60** | £0.1m |
+| N.Williams → Muharemović | **+2.96** | +3.04 | £0.6m |
+| Tavernier → Neto | +2.16 | +2.92 | £1.6m |
+| Tavernier → Groß | +1.85 | +2.62 | £1.8m |
+| Thiaw → Muharemović | +2.17 | +2.40 | £0.7m |
+| Rogers → Neto | +0.09 | +0.09 | £2.7m |
+
+Bench upgrades are systematically under-valued without the chip, because the
+XI metric pays for an incoming player only insofar as he displaces a starter.
+`Tavernier → Groß` is +0.76 in GW16 on the XI metric and **+1.52** under BB;
+`Thiaw → Muharemović` goes +1.12 → +1.36. The arm's-length effect is that the
+best move under BB (`Tavernier → Gibbs-White`) sits EIGHTH in the planner's
+printed table.
+
+**This is a declared limitation, not an undocumented bug.** `plan_gw.py` line
+3 reads *"This gameweek's decision with no chip"*. The defect is that the
+assumption is invisible where the decision is made: the output prints a
+confident ranked table and never says which objective produced it, in a
+workflow whose other half routinely violates the assumption.
+
+**And there is no artefact to reconcile them.** `run_live_chip.py` computes
+`decision` at L251 and `print`s it at L257. It is never written, never
+stamped. `fpl2_live_chip_out.pkl` carries the forecast frame, not the chip
+call. So the only thing transporting the chip decision between the two
+scripts is a human reading two terminal outputs -- which is precisely the
+class of defect O73 and O74 fixed for the projection slot, left standing here.
+
+### 2. Cash-blind
+
+The planner's recommended move, `N.Williams → Muharemović`, spends £0.6m of a
+£1.2m bank. The user's intended GW17 move, `Barry → Calvert-Lewin`, needs
+£0.7m. **Short by £0.1m** -- and DCL had already risen £0.1m on +139k net
+transfers in, so £0.8m was the likelier figure.
+
+`plan_gw.py` ranks on xp gain and prints `spend`, but nothing in it knows that
+spending the bank forecloses a move it has not been asked about. Section D
+extends the HORIZON to four gameweeks while holding the squad fixed; it never
+models a second transfer, so the budget constraint linking this week to next
+is absent from both sections.
+
+### 3. Club-cap-blind beyond one move
+
+Trafford is Leeds. `Muharemović` + `Calvert-Lewin` would be **three Leeds**,
+at `C.MAX_PER_CLUB`. The planner enforces the cap for the transfer in hand and
+reports `squad clubs: none beyond 2` -- true of the current squad, and
+uninformative about the squad the user is two moves from owning.
+
+### The root, and what it is NOT
+
+All three are the same thing: **the planner optimises one week, statelessly.**
+No chip state, no bank carried forward, no second transfer. Each blind spot is
+defensible alone and they compound in live use, because the user does not make
+one-week stateless decisions.
+
+It is worth being clear about what this is not. It is not a modelling error:
+the projections are fine, the optimiser is correct, and the XI metric is the
+right metric for a week with no chip. O84 measured the gain function itself
+and found no evidence it beats the simpler one (−28.9 ± 16.5, MDE 53.8). This
+is an INTERFACE defect -- a tool whose scope is narrower than the decision it
+is used to make, and which does not say so where it is read.
+
+### Not fixed
+
+Recorded only. Three fixes are implied and none is applied:
+
+1. `run_live_chip.py` should `C.stamp` its decision so `plan_gw.py` can read
+   it (the O74 pattern, which exists and works).
+2. `plan_gw.py` should print the objective it used, and switch to the all-15
+   objective when the stamped decision is `bboost`.
+3. The transfer table should carry `bank after` and, given a named target for
+   next week, whether that target survives.
+
+Doing them is a change to the live planner three hours before a deadline,
+which is the wrong time. **R111** below is why the recording alone has value.
+
+**R111: a tool that declares its assumption in a docstring has not disclosed
+it.** `plan_gw.py` said "with no chip" on line 3 and printed, every week, a
+table that looked like the answer. The assumption has to appear in the
+OUTPUT, next to the number it conditions, or it will be read as unconditional
+-- by a user, and by me: I ranked transfers on the XI metric twice in one
+session while the chip script's `bboost` was on screen, and the user caught it
+both times. R95 says validity belongs to the producer; R111 is its sibling for
+scope -- **a caveat belongs where the result is read, not where the code is
+written.**
+
+
 ---
 
 # Appendix — script index
