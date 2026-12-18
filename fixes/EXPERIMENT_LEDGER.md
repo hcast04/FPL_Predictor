@@ -8951,6 +8951,34 @@ threshold that does not exist yet and must be measured.
 
 ---
 
+## Note, 2026-12-18 — git history rewritten; four hashes above are stale
+
+Not an experiment. Commit `717943b` (2026-08-26) had committed 107 scraper
+caches -- 81 FBref HTML pages and 26 Understat pickles -- which `479dab6`
+stopped tracking but which stayed downloadable from the public history.
+FBref's pages are Sports Reference's to publish, not this repo's. They were
+removed from every commit with `git filter-repo --invert-paths` and the
+branch force-pushed. Nothing else changed: all 57 commits were compared pair
+by pair, file listings and blob hashes identical once those two folders are
+excluded (with a negative control on `717943b` itself), and the final tree
+hash is unchanged.
+
+Every commit hash changed. The four cited in O70:
+
+| cited above | now |
+|---|---|
+| `6c1bbcb` | `b074484` |
+| `bfddd27` | `8749175` |
+| `38da352` | `2533980` |
+| `717943b` | `0849130` |
+
+O70's "at `717943b` the repo held 126 files" now reads 19 at `0849130`: the
+107 removed were all scraper caches, so its point -- no Python was committed
+before 2026-10-23 -- is unaffected. A bundle of the pre-rewrite history is
+kept outside version control.
+
+---
+
 # Appendix — script index
 
 | Script | Answers |

@@ -25,8 +25,7 @@ import numpy as np, pandas as pd
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from fpl2 import config as C, data, legacy, simple, simulate, team, optimise  # noqa: E402
 
-CACHE = Path("/tmp/claude-1000/-home-mdmsystems-acer-Escritorio-pers-fpl/"
-             "a909bbf0-dfbe-4cc0-a5f8-534424e1d2b9/scratchpad")
+CACHE = C.CACHE   # O68: was a session scratchpad under /tmp, since cleared
 
 
 def opening(panel, signal, horizon=5, budget=C.BUDGET):

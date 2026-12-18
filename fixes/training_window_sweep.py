@@ -24,14 +24,16 @@ A result is only reported as real if it holds in EVERY holdout season.
 Run:  .venv/bin/python fixes/training_window_sweep.py
 """
 from __future__ import annotations
+from pathlib import Path
 import pickle, sys, time
 from itertools import product
 import numpy as np, pandas as pd
 from scipy.stats import spearmanr
 import xgboost as xgb
 
-SCR = ("/tmp/claude-1000/-home-mdmsystems-acer-Escritorio-pers-fpl/"
-       "a909bbf0-dfbe-4cc0-a5f8-534424e1d2b9/scratchpad")
+# Was a session scratchpad under /tmp, since cleared (ledger R28, O68). The
+# inputs read below must be regenerated before this script can run again.
+SCR = str(Path(__file__).resolve().parents[1] / "data" / "scratch")
 XS = [3, 5, 8, 12, 20, 38, 76, "all"]
 WINSETS = {"w3": [3], "w3_5": [3, 5], "w3_5_10": [3, 5, 10], "w10": [10]}
 HOLDOUTS = ["2023-24", "2024-25", "2025-26"]

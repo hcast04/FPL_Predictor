@@ -23,13 +23,15 @@ the only change is pooled vs per-position.
 Run:  .venv/bin/python fixes/per_position_models.py
 """
 from __future__ import annotations
+from pathlib import Path
 import pickle
 import numpy as np, pandas as pd
 from scipy.stats import spearmanr
 import xgboost as xgb
 
-SCR = ("/tmp/claude-1000/-home-mdmsystems-acer-Escritorio-pers-fpl/"
-       "a909bbf0-dfbe-4cc0-a5f8-534424e1d2b9/scratchpad")
+# Was a session scratchpad under /tmp, since cleared (ledger R28, O68). The
+# inputs read below must be regenerated before this script can run again.
+SCR = str(Path(__file__).resolve().parents[1] / "data" / "scratch")
 HOLDOUTS = ["2023-24", "2024-25", "2025-26"]
 MIN_GW = 6
 POS = ["GK", "DEF", "MID", "FWD"]

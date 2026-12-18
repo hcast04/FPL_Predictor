@@ -48,13 +48,19 @@ Re-measure whenever the signal or the policy changes.
 ## Running
 
 ```bash
-.venv/bin/python -m pytest fpl2/tests -q      # 46 tests
-.venv/bin/python fpl2/run_noise_floor.py      # ~50s
+cd fpl2 && ../.venv/bin/python -m pytest tests -q   # run from fpl2/, not the repo root
+.venv/bin/python fpl2/run_noise_floor.py            # from the repo root
 ```
 
 ## Status
 
-Done: data layer, optimiser, simulator, noise floor, tests.
-Next: the forecasting model. It must beat the legacy signal by more than the
-noise floor, in all three holdout seasons, against a gate declared in
-`fixes/EXPERIMENT_LEDGER.md` before the run.
+*Updated 2026-12-18. The text above is the design note written when the
+rebuild started (2026-10-20) and is kept as written; its noise-floor table has
+since been re-measured (ledger G1b).*
+
+The forecasting model, chip policy, multi-week projection and measurement
+instruments have all been built since. The rebuilt model was compared with the
+legacy signal under a two-sided gate (ledger G1b) and came out
+**equivalent**, not superior. The project overview, results and limitations
+are in the [root README](../README.md); every experiment is in
+[`fixes/EXPERIMENT_LEDGER.md`](../fixes/EXPERIMENT_LEDGER.md).

@@ -21,13 +21,15 @@ A result counts only if it holds in all three holdout seasons.
 Run:  .venv/bin/python fixes/understat_features.py
 """
 from __future__ import annotations
+from pathlib import Path
 import pickle
 import numpy as np, pandas as pd
 from scipy.stats import spearmanr
 import xgboost as xgb
 
-SCR = ("/tmp/claude-1000/-home-mdmsystems-acer-Escritorio-pers-fpl/"
-       "a909bbf0-dfbe-4cc0-a5f8-534424e1d2b9/scratchpad")
+# Was a session scratchpad under /tmp, since cleared (ledger R28, O68). The
+# inputs read below must be regenerated before this script can run again.
+SCR = str(Path(__file__).resolve().parents[1] / "data" / "scratch")
 ALIAS = {"Manchester City": "Man City", "Manchester United": "Man Utd",
          "Newcastle United": "Newcastle", "Nottingham Forest": "Nott'm Forest",
          "Sheffield United": "Sheffield Utd", "Tottenham": "Spurs",

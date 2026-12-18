@@ -1,6 +1,11 @@
-numpy
-pandas
-scipy
-scikit-learn
-requests
-soccerdata
+# Versions the fpl2 test suite passed with (Python 3.12, 2026-12-18).
+numpy==2.5.3
+pandas==3.0.6
+scipy==1.18.1
+scikit-learn==1.9.1
+requests==2.34.2
+soccerdata==1.9.1
+pytest==9.1.1
+# only some experiment scripts (run_bakeoff, run_family_sweep, run_xgb) and the figures
+xgboost==3.4.1
+matplotlib==3.11.2

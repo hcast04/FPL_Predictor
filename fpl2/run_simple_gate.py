@@ -21,8 +21,7 @@ from fpl2 import config as C, data, legacy, simple, simulate, team  # noqa: E402
 NOISE_FLOOR = 148.0
 # /tmp is swept by systemd-tmpfiles mid-session; caches written there have been
 # lost twice today. The session scratchpad persists.
-CACHE = Path("/tmp/claude-1000/-home-mdmsystems-acer-Escritorio-pers-fpl/"
-             "a909bbf0-dfbe-4cc0-a5f8-534424e1d2b9/scratchpad")
+CACHE = C.CACHE   # O68: was a session scratchpad under /tmp, since cleared; fpl2_xp.pkl now lives here (O73)
 
 
 def main():
