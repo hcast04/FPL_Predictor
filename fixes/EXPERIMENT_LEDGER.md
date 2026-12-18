@@ -8806,6 +8806,149 @@ forbids borrowing a threshold between statistics; this is the same error one
 level up — borrowing a whole verdict.
 
 
+## O84 — the planner's own gain function, finally on the bench
+
+O83 refuted tie-breaking and said plainly that the result did not reach
+`plan_gw.py`, because the two score a swap differently (R109). This closes
+that gap, and the gap turned out to hide something larger than a tie-break:
+**the policy the user follows every Friday had never been measured against
+the one every other claim in this project rests on.**
+
+| arm | scores a swap as |
+|---|---|
+| `greedy` | `top[signal] - out[signal]` — a per-player difference (`simulate_season`) |
+| `xi` | `XI+captain(squad - out + in) - XI+captain(squad)` — re-optimised (`plan_gw.py`) |
+
+Both arms run through the SAME loop (`run_tiebreak.run_season`, O83): same
+opening squad, bank arithmetic, club cap, 0.30 threshold, scoring, seasons.
+Only `swaps_fn` differs, so a difference between arms is a difference between
+gain functions and nothing else. The greedy arm still reproduces
+`simulate_season`'s total and transfer log exactly in all eight seasons —
+that is asserted at the top of every run, not checked once.
+
+### Q1. Is the planner's gain function better? No, and it is not resolvable
+
+| season | greedy | xi | delta |
+|---|---|---|---|
+| 2018-19 | 2002 | 1957 | −45 |
+| 2019-20 | 1801 | 1795 | −6 |
+| 2020-21 | 1957 | 1892 | −65 |
+| 2021-22 | 1951 | 1907 | −44 |
+| 2022-23 | 2065 | 2043 | −22 |
+| 2023-24 | 2137 | 2211 | **+74** |
+| 2024-25 | 2194 | 2124 | −70 |
+| 2025-26 | 2055 | 2002 | −53 |
+
+```
+mean -28.9 pts/season  (sd 46.6, 1/8 seasons up)
+clustered se 16.5 | t -1.75 | p 0.123 | 95% CI [-67.9, +10.1]
+MDE (t-bar, 7 df) 53.8
+```
+
+Negative in seven of eight seasons, but |−28.9| sits well inside an MDE of
+53.8. **The honest verdict is "no evidence it helps", not "it loses".** What
+can be said is that the re-optimised objective — the more sophisticated one,
+the one in live use — has never been shown to be worth anything, and the
+point estimate does not lean its way.
+
+### Q2. R109 was right about the ties, and they are still worthless
+
+```
+greedy:   6 ties in 292 transfers  ( 2.1%)
+xi    : 121 ties in 293 transfers (41.3%)
+```
+
+Twenty times the tie rate, exactly as R109 predicted: under XI+captain a swap
+that only changes the bench moves the total by **exactly zero**, so ties are
+structural rather than coincidental. O83's null genuinely did not cover this.
+
+The hindsight rollout oracle looked, at first, like a real finding:
+
+```
+mean +77.9 pts/season  (sd 41.9, 8/8 seasons up)
+clustered se 14.8 | t 5.26 | p 0.001 | CI [+42.8, +112.9]
+MDE 48.3  -- clears it
+```
+
+**That number is an artefact and was nearly reported as a result.** An oracle
+is a MAX over branches. With ~15 ties of 2-3 options per season it selects
+the best of thousands of paths, and a max is positive under *any* null,
+including branches carrying nothing. `t = 5.26, p = 0.001` measures the
+selection, not the signal, and would read the same way on pure noise.
+
+So the null was run (R26): resolve every tie by **coin flip**, 20 times a
+season.
+
+| | pts/season |
+|---|---|
+| sd of a season under random tie-breaks | **52.3** |
+| best of 20 random draws − their mean | **+94.3** |
+| the hindsight oracle's gain | +77.9 |
+
+**The oracle, which can see the future, gains LESS than simply taking the
+luckiest of twenty random tie-breaks.** The ceiling carries no information.
+REFUTED — and refuted more firmly than O83's version, because here the null
+is measured rather than borrowed.
+
+A season moves ±52 points on tie-breaking alone. That is a third of the R1
+noise floor, produced by a choice the policy does not even know it is making.
+
+### Scope and limits
+
+* The rollout resolved **119 of 121** ties (per-season cap 60), so the
+  ceiling is a LOWER bound. It does not matter: a lower bound that already
+  sits under its own null cannot be rescued by raising it slightly.
+* The rollout never revisits an earlier tie in light of a later one, so it
+  under-states the true oracle. Same argument applies.
+* Q1's MDE of 53.8 means a real effect of ±50 would go undetected. Eight
+  seasons is what exists; this is not fixable by analysis.
+* `plan_gw.py` is **unchanged**. Nothing here licenses switching the live
+  planner to the greedy gain function: −28.9 is not resolvable, and the live
+  planner also surfaces a horizon column and availability scaling that the
+  simulator has no equivalent of.
+
+### Controls
+
+23 + 17 tests across O83 and O84; suite 386 → **403**, green in 7m59s.
+
+The shortcut that makes the bench affordable — re-optimising against ONE
+candidate per outgoing player, on the argument that a higher-signal player
+weakly dominates a lower one under XI+captain — is **verified against
+exhaustive enumeration** rather than asserted: identical gains to 0.00e+00,
+190x faster. A companion test proves the exhaustive search had more than one
+candidate to consider, so the agreement is not trivial.
+
+Five negative controls, each reverting the FIX (R81):
+
+| reverted | fails | symptom |
+|---|---|---|
+| candidates walked ascending | 3 | shortcut no longer matches exhaustive search |
+| club cap ignored | **0 → 1** | see below |
+| armband not counted twice | 1 | XI+captain is just the XI sum |
+| rollout cap ignored | 1 | resolves past its budget |
+| tuple shape cut to four fields | 7 | costs bind to the wrong slots |
+
+**The club-cap control initially failed to fail.** Removing the cap check
+left all 14 tests green: with 20 random teams across 15 players the cap never
+binds, so the assertion was satisfied by the broken code too. Three tests on
+a fixture that sits ON the cap — three defenders at one club, the best
+available defender at that same club — now catch it, including the
+complement that selling a player from that club *does* free the slot.
+
+That is the second vacuous test this pair of entries has produced (O83's tie
+tests were the first). Both were found the same way, and neither would have
+been found by reading.
+
+**R110: a statistic that takes a maximum over choices is positive under its
+own null, so it cannot be tested against zero.** Oracles, best-of-k, and
+hindsight ceilings all need a null that performs the SAME selection on
+information-free choices. O83 compared its oracle to the R1 noise floor and
+got the right answer by luck — the effect was small. O84's was large enough
+to pass a t-test at p 0.001 and still be nothing. R27 forbids borrowing a
+threshold between statistics; R110 is the case where the statistic needs a
+threshold that does not exist yet and must be measured.
+
+
 ---
 
 # Appendix — script index
@@ -8871,3 +9014,4 @@ level up — borrowing a whole verdict.
 | `fpl2/run_regret_bench.py` | Where does a 15-gameweek regret stretch sit in the 8-season null? (O79, R106) |
 | `fpl2/run_mde_audit.py` | Is the MDE constant right, and what changes if not? (O80, R107) |
 | `fpl2/run_tiebreak.py` | How often does the greedy face an exact tie, and what is breaking it worth? (O83, R109) |
+| `fpl2/run_xi_policy.py` | Does the planner's XI+captain gain beat the simulator's per-player one? (O84, R110) |

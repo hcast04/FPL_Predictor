@@ -217,15 +217,28 @@ def shipped_pick(cands, min_gain: float = MIN_GAIN):
 
 
 def run_season(panel, forced: dict, signal="xp", actual="points",
-               budget=C.BUDGET):
+               budget=C.BUDGET, swaps_fn=None, rng=None):
     """One season of the greedy policy.
 
     `forced` maps a tie's ordinal (0, 1, 2, ...) to the index into
     `tied_at_top(...)` to take there. An absent ordinal takes the shipped
     pick, so `run_season(panel, {})` IS the shipped policy.
 
+    `swaps_fn` supplies the GAIN FUNCTION and defaults to `legal_swaps`, the
+    simulator's own `top[signal] - out[signal]`. O84 passes the planner's
+    re-optimised XI+captain gain here instead. Everything else -- the squad,
+    the bank, the club cap, the threshold, the scoring -- is held fixed, so
+    a difference between two runs is a difference between gain functions and
+    nothing else.
+
     Returns `(total, tie_sizes, transfer_log)`.
     """
+    swaps_fn = legal_swaps if swaps_fn is None else swaps_fn
+    # `rng` resolves unforced ties by COIN FLIP instead of iteration order.
+    # It is the null for any tie-break claim: an oracle is a max over
+    # branches and is therefore positive even when the branches carry no
+    # information, so the spread of random tie-breaking is what says how
+    # much of a ceiling is luck (O84).
     sq = simulate._opening_squad(panel, signal, 1, budget, 1.0)
     if sq is None or len(sq) != C.SQUAD_SIZE:
         return None
@@ -246,13 +259,18 @@ def run_season(panel, forced: dict, signal="xp", actual="points",
         nxt = panel[panel["gameweek"].eq(gw + 1)]
         if nxt.empty:
             continue
-        cands = legal_swaps(nxt, squad, bank, cost, club, signal)
+        cands = swaps_fn(nxt, squad, bank, cost, club, signal)
         tied = tied_at_top(cands)
         if not tied:
             continue
         if len(tied) > 1:
             tie_sizes.append(len(tied))
-            pick = tied[forced[k]] if k in forced else shipped_pick(cands)
+            if k in forced:
+                pick = tied[forced[k]]
+            elif rng is not None:
+                pick = tied[int(rng.integers(len(tied)))]
+            else:
+                pick = shipped_pick(cands)
             k += 1
         else:
             pick = tied[0]
@@ -263,7 +281,7 @@ def run_season(panel, forced: dict, signal="xp", actual="points",
     return total, tie_sizes, log
 
 
-def search(panel, leaf_cap: int = LEAF_CAP):
+def search(panel, leaf_cap: int = LEAF_CAP, swaps_fn=None):
     """DFS over every tied option, including ties an earlier choice creates.
 
     Returns `(best_total, leaves, capped)`. A capped search is a LOWER bound
@@ -280,7 +298,7 @@ def search(panel, leaf_cap: int = LEAF_CAP):
         if key in seen:
             continue
         seen.add(key)
-        r = run_season(panel, forced)
+        r = run_season(panel, forced, swaps_fn=swaps_fn)
         if r is None:
             continue
         total, tie_sizes, _ = r
