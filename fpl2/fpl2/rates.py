@@ -133,6 +133,22 @@ MASK_CONVERSION = True     # False: let absent xG/xA count as 0 in the conversio
 MIN_MINUTES_FOR_FIT = 20.0      # below this a per-90 rate is mostly noise
 WINSOR_QUANTILE = 0.99
 WINSOR_MIN_MINUTES = 60.0
+# G3 (declared 2026-10-20, FROZEN until O86): winsorise the per-90 TRAINING
+# TARGETS at WINSOR_QUANTILE of the same quantity among rows with at least
+# WINSOR_MIN_MINUTES minutes. OFF by default -- the shipped model does not do
+# this, and G3 is a recorded FAIL whose implementing code was never committed
+# (R93). Turning it on reproduces the declared change and nothing else; the
+# quantile and the minutes threshold are the DECLARED values and tuning them
+# is a FAIL by the gate's own terms.
+WINSOR_TARGETS = False
+# R26 control for G3 (O86). "tail" is the declared change: clip the top q99.
+# "random" is the NULL -- perturb the SAME number of rows by the SAME total
+# amount, drawn from the same distribution of reductions, but at rows chosen
+# at random. It therefore matches G3 in everything except the one property
+# G3's argument rests on: that the rows clipped are the upper tail. If the
+# null moves the gate as far as the real thing, the tail is not the mechanism.
+WINSOR_MODE = "tail"
+WINSOR_SEED = 0
 # A player-season must contain this many minutes before its rate counts toward
 # a ceiling. Without it, a midfielder with 90 total minutes and one assist
 # registers as a "sustained" 1.0 assists/90 and inflates the 99th percentile
@@ -142,7 +158,12 @@ CEILING_MIN_SEASON_MINUTES = 900.0
 CONVERT_SHRINK = 50.0           # expected-goal units of evidence
 
 
-def build_targets(panel: pd.DataFrame) -> pd.DataFrame:
+def build_targets(panel: pd.DataFrame, _winsor: bool | None = None) -> pd.DataFrame:
+    """Per-90 training targets.
+
+    `_winsor` overrides `WINSOR_TARGETS` and exists so `target_caps` can ask
+    for UNCAPPED targets while computing the cap, without recursing.
+    """
     d = panel.copy()
     targets = _targets(d)
     mins = pd.to_numeric(d["minutes"], errors="coerce").fillna(0.0)
@@ -158,12 +179,73 @@ def build_targets(panel: pd.DataFrame) -> pd.DataFrame:
         if not _is_expected(col) or not MASK_TARGETS:
             v = v.fillna(0.0)
         d[name] = np.where(mins > 0, v / d["_exposure"].replace(0, np.nan), np.nan)
+    if WINSOR_TARGETS if _winsor is None else _winsor:
+        rng = np.random.default_rng(WINSOR_SEED)
+        for name, cap in target_caps(d).items():
+            if name not in d.columns:
+                continue
+            v = d[name]
+            over = (v > cap).to_numpy(na_value=False)
+            if not over.any():
+                continue
+            if WINSOR_MODE == "tail":
+                d[name] = v.clip(upper=cap)
+            elif WINSOR_MODE == "random":
+                # Remove the SAME TOTAL MASS from a random subset of the same
+                # SIZE, by shrinking those rows proportionally.
+                #
+                # Two earlier attempts failed and the reason is the finding:
+                # subtracting the tail's reductions from random rows floors at
+                # zero and loses most of the mass (51 of 954), and assigning
+                # each reduction to a row big enough to absorb it still
+                # reaches only ~68%, because the largest reductions come from
+                # values like 81.3 that NO non-tail row can absorb. The mass
+                # is not spread across the distribution; it lives in a handful
+                # of extreme rows. A proportional shrink is the only way to
+                # move the same mass without touching the tail.
+                w = v.to_numpy(dtype=float, copy=True)
+                mass = float(np.nansum(w[over] - cap))
+                elig = np.flatnonzero(np.isfinite(w) & (w > 0))
+                k = min(int(over.sum()), len(elig))
+                pick = rng.choice(elig, size=k, replace=False)
+                # enlarge the subset if it cannot absorb the mass
+                while float(w[pick].sum()) <= mass and k < len(elig):
+                    k = min(k * 2, len(elig))
+                    pick = rng.choice(elig, size=k, replace=False)
+                tot = float(w[pick].sum())
+                if tot > mass:
+                    w[pick] *= (1.0 - mass / tot)
+                    d[name] = w
+            else:
+                raise ValueError(f"WINSOR_MODE={WINSOR_MODE!r}; "
+                                 f"expected 'tail' or 'random'")
     dc = pd.to_numeric(d.get("defensive_contribution", 0.0), errors="coerce").fillna(0.0)
     thresh = d["position"].map(
         {k: (v if v is not None else np.inf)
          for k, v in scoring.DEFENSIVE_THRESHOLD.items()}).astype(float)
     d["y_defensive_return"] = (dc >= thresh).astype(int)
     return d
+
+
+def target_caps(train: pd.DataFrame) -> dict:
+    """G3's declared caps: pooled q99 of each per-90 rate among rows with
+    at least `WINSOR_MIN_MINUTES` minutes.
+
+    POOLED, not per position, because that is what the gate declared -- "the
+    99th percentile of the same quantity computed among players with >= 60
+    minutes", with no position split. `rate_caps` below is a DIFFERENT
+    quantity (per-position, per-player-SEASON, applied to predictions); the
+    two must not be confused, which is most of what defeated G3.
+    """
+    d = build_targets(train, _winsor=False)
+    d = d[(d["fixtures"] > 0)
+          & (pd.to_numeric(d["minutes"], errors="coerce") >= WINSOR_MIN_MINUTES)]
+    caps = {}
+    for name in _targets(train):
+        v = pd.to_numeric(d.get(name), errors="coerce").dropna()
+        if len(v) >= 100:
+            caps[name] = float(v.quantile(WINSOR_QUANTILE))
+    return caps
 
 
 def conversion_factors(train: pd.DataFrame) -> dict:

@@ -9086,6 +9086,149 @@ scope -- **a caveat belongs where the result is read, not where the code is
 written.**
 
 
+## O86 — G3 unfrozen: the diagnosis was right, the remedy is not established, and the gate is weaker than it looks
+
+O71 listed seven gates with no implementing code, six of them FAILs -- R93's
+asymmetric loss, an idea rejected on evidence nobody can re-check. G3 is the
+first one reimplemented.
+
+**This is a fresh test, not a reproduction (R94).** Three things differ from
+2026-10-20 and all are material: no Python was committed before 2026-10-23
+(O70), so that engine is gone; the engine now trains on xG/90 and xA/90 (G4),
+not goals/90 and assists/90, so "the per-90 training targets" denotes
+something else; and predictions are now clipped at a per-position sustained
+ceiling (`rates.rate_caps`, G6) -- **exactly the defect recorded as G3's
+second cause of death, fixed independently since.** A FAIL here does not
+confirm the recorded FAIL and a PASS would not overturn it.
+
+`rates.WINSOR_TARGETS` implements the declared change and nothing else, OFF by
+default, at the declared q0.99 and 60-minute threshold. `run_g3.py` judges the
+gate in the declared ORDER and refuses to run G1 if criterion 1 fails.
+
+### Verdict: FAIL
+
+| | 2023-24 | 2024-25 | 2025-26 | mean |
+|---|---:|---:|---:|---:|
+| legacy | 2122 | 2253 | 1908 | |
+| baseline margin | −10 | −113 | −79 | **−67** |
+| winsorised margin | +82 | +79 | −61 | **+33** |
+
+Criterion 1 (captain-added, 3/3): **PASS** (+8, +13, +3).
+Criterion 2 (G1: 3/3 and mean > +148): **FAIL** — 2/3, +33.
+
+The gate is not adjusted. But the margin moved **−67 → +33**, a ~100-point
+swing that flips two seasons, and O71 measured the current model at −70. That
+is the closest the rebuilt signal has come to legacy on the master gate.
+
+### The mechanism G3 argued for does nothing
+
+| | baseline | winsorised |
+|---|---|---|
+| predicted xG/90 max | 0.881 / 0.922 / 0.901 | **identical** |
+| predicted xA/90 max | 0.407 / 0.412 / 0.415 | **identical** |
+| xP max | 8.52 / 8.00 / 7.62 | 8.68 / 8.15 / 7.62 (**up** in two) |
+
+G6's sustained ceiling already clips predictions far below where G3's target
+cap sits (declared cap xG/90 1.244 against a FWD ceiling of 0.881), so the
+tail cannot come down further. **Something moved 100 points and it is
+demonstrably not the tail reduction G3 argued for.**
+
+### The control, and what it settles
+
+`rates.WINSOR_MODE = "random"` removes the SAME TOTAL MASS from a random
+subset by proportional shrink. Five seeds.
+
+**Criterion 1 is dead.** Tail mean delta **+8.0**; null mean **+7.0**, sd 18.0,
+range −19..+46. One null seed moved a season by +46, six times G3's best, from
+a perturbation that does not target the tail. The "3/3" carries no weight
+either: all-three-positive has probability 0.5³ = **0.125** under a symmetric
+null, and 0 of 5 nulls achieving it is exactly what 0.125 predicts (expected
+0.62). **The gate demands a sign pattern with no magnitude bar, and that
+pattern is a coin flip.**
+
+**Criterion 2 survived, weakly.** Tail swing **+100.7** against null swings of
++38, +17, −61, −10, −67 (mean −16.6, sd 46.5). z 2.52; t 2.30 on 4 df,
+**p 0.083**; by permutation, largest of six exchangeable arms, **p = 1/6 =
+0.167**. Suggestive, not established.
+
+### Why no cleaner null exists
+
+A second null was designed to match COUNT and shape instead of mass -- collapse
+a contiguous band of the same size at a random quantile. **It is degenerate**
+and was abandoned before running: it removes 11.49 units against the tail's
+954.12, and for `bonus_per90` it is a literal no-op, because a band low in the
+distribution has almost no internal spread.
+
+That is not a design failure, it is arithmetic:
+
+| target | tail rows | share of ALL target mass | non-tail rows able to absorb the same |
+|---|---:|---:|---:|
+| xg_per90 | 495 | **23.8%** | **0** |
+| xa_per90 | 478 | **26.7%** | **0** |
+| bonus_per90 | 236 | **17.1%** | **0** |
+| yellow_per90 | 640 | **51.5%** | **0** |
+| saves_per90 | 101 | 4.2% | 1,043 |
+
+Under 1% of rows carry 17-52% of total target mass, and for four of five
+targets **zero** non-tail rows are large enough to absorb an equivalent
+reduction (xG needs 1.928/row; the non-tail p99 is 1.087). You cannot match
+count and mass off the tail. **Tail-ness is not separable from perturbation
+size in this data.**
+
+**And the mass-matched null is not tail-free either.** Drawing uniformly, it
+shrinks tail rows at the same rate as everything else -- 530 of 1,494 xG tail
+rows (35.5%) -- while moving 36% of all eligible rows by 60%. It leaves 1,057
+of 1,494 above the cap, where the real arm leaves none, so the arms remain
+distinguishable; but part of the +117 gap may be the null DAMAGING the model
+rather than the tail helping. Neither null is a fair counterfactual.
+
+**The swing is therefore unexplained, not attributed.**
+
+### Two findings larger than G3
+
+**1. G3's diagnosis was right, and is now measured.** The declaration said *"a
+player with 20 minutes and one assist trains the model on a target of 4.5
+assists/90 -- small-sample artifacts, not rates"*. The mass table above is
+that claim quantified. The diagnosis stands even though the remedy and its
+stated mechanism do not.
+
+**2. G1 is a far noisier instrument than the ledger treats it as.** Under
+information-free target perturbation, single-season margins span **−318 to
++240**, sd **168** -- larger than the R1 floor of 148 that the gate's +148 bar
+was built on. This bears on O71's G1 re-run and on every recorded G1 verdict,
+not only this one.
+
+### Controls
+
+15 tests, suite 403 → **418**. Default-off verified byte-identical to the
+pre-change module: **max difference 0.0 across 53,699 rows × 44 columns**.
+
+Eight negative controls, each reverting the FIX (R81): default ON (1 fail),
+minutes threshold dropped (3), quantile tuned to 0.95 (2), null reverted to
+the flooring design (1), null RNG unseeded (1), `_winsor` override ignored
+(7), `captain_added` stops filtering blanks (1), `target_caps` made
+per-position (12).
+
+**The minutes-threshold control initially failed to fail** -- all 15 passed --
+because the edit targeted a two-line form that is one line in the file, so it
+changed nothing. A no-op control is indistinguishable from a control that
+passes. The harness now diffs the file against its backup and refuses to
+report a result if nothing changed. **This is the third vacuous control in
+three entries** (O83's tie tests, O84's club cap, this).
+
+**R112: a negative control must prove it changed the code before it is allowed
+to report.** All three of this week's vacuous controls were silent -- the
+tests passed and the output looked like evidence of robustness. R81 says
+revert the fix, not the artefact; R112 adds that reverting must be VERIFIED,
+because a failed edit and a well-guarded fix produce identical output.
+
+### Status
+
+G3 stays a FAIL and `WINSOR_TARGETS` stays off. What is now true that was not:
+the FAIL is re-checkable, its diagnosis is measured, its stated mechanism is
+refuted on the current engine, and its one surviving number is p 0.17 with no
+mechanism behind it. Six frozen gates remain.
+
 ---
 
 # Appendix — script index
@@ -9152,3 +9295,5 @@ written.**
 | `fpl2/run_mde_audit.py` | Is the MDE constant right, and what changes if not? (O80, R107) |
 | `fpl2/run_tiebreak.py` | How often does the greedy face an exact tie, and what is breaking it worth? (O83, R109) |
 | `fpl2/run_xi_policy.py` | Does the planner's XI+captain gain beat the simulator's per-player one? (O84, R110) |
+| `fpl2/run_g3.py` | G3 unfrozen: does winsorising the per-90 training targets pass its gate? (O86) |
+| `fpl2/run_g3_null.py` | Is G3's gate movement about the tail, or about perturbing targets at all? (O86, R112) |
