@@ -9231,6 +9231,116 @@ mechanism behind it. Six frozen gates remain.
 
 ---
 
+## O87 — the reviewer was chip-blind too, and said so out loud for a week
+
+O85 recorded `plan_gw.py` as chip-blind and listed three fixes it did not
+apply. This is the same blindness in a **fourth** place, and the one that was
+printing a wrong number into the review of every chip week.
+
+Reviewing GW16 2026-27 on 2026-12-22, `run_gw_review.py` printed
+
+    perfect hindsight from these 15: 91 (3-4-3)
+
+for a bench-boosted week that **scored 97**. A hindsight CEILING the week
+itself beat is incoherent on its face. The cause: the ceiling ranged over the
+best XI plus captain while bench boost had all fifteen scoring. The true
+chip-aware ceiling was **102**.
+
+### How it surfaced
+
+Not from a failing test — there was no test — and not from an audit. It
+surfaced because the output was *read*. Nothing in the suite could have caught
+it: the ceiling had no test at all, and the three preceding reviews
+(GW13-GW15) were chipless weeks where the chip-blind answer is the right one.
+The defect was invisible for exactly as long as no chip was played.
+
+**R113: a statistic that is only wrong under a condition the data has not yet
+met is untested, not correct.** The chip path had never executed. "It has
+always printed a sensible number" is a statement about the inputs, not the
+code.
+
+### A second defect in the same block
+
+The role column was derived from `multiplier`. Under bench boost FPL sets
+every multiplier to 1 — including the four bench slots — so the reviewer
+labelled all fifteen `XI` and the boosted slots were indistinguishable from
+starters. The pick's `position` carries what `multiplier` cannot. Those four
+slots now read `BOOST`.
+
+This one printed no absurd number. It would have been read straight past.
+
+### The fix
+
+Additive, one file, 76 insertions / 19 deletions.
+
+| | |
+|---|---|
+| `scores_all_15(chip)` | bench boost, and only bench boost, pays the bench |
+| `captain_copies(chip)` | 2 under triple captain, else 1 |
+| `hindsight_ceiling(sq, chip)` | the XI search lifted to module level and made chip-aware; returns `(points, formation)`, formation `None` under BB because there was no shape to get right |
+| `CHIP_LABEL` | the chip is printed in the squad header |
+| role column | from the pick's position, not its multiplier |
+| scoring set | `all 15` under BB, `XI` otherwise |
+
+Making the ceiling chip-aware makes it **correct, not meaningful**. It still
+has no null attached (O83/R110) and is still not a verdict on the decisions.
+
+### Controls
+
+14 tests (`tests/test_chip_review.py`), suite 418 → **432**. The fixture is
+the real GW16 fifteen — positions and actual points — so the assertions are
+about the week that exposed the defect rather than a shape invented to make
+them pass (R85).
+
+Nine negative controls, each reverting the FIX (R81), each **proved to have
+changed the file before its result was read** (R112):
+
+| Control | |
+|---|---|
+| `scores_all_15` → always False *(the original blindness)* | 5 fail |
+| `scores_all_15` → always True | 5 fail |
+| `captain_copies` → always 1 | 2 fail |
+| `captain_copies` → always 2 | 6 fail |
+| BB early-return deleted | 4 fail |
+| BB ceiling drops the captain | 4 fail |
+| BB reports a formation it did not choose | 2 fail |
+| label loses the "15" | 1 fail |
+| `manager` chip dropped from `CHIP_LABEL` | 1 fail |
+
+The first reproduces the original symptom exactly:
+
+    AssertionError: ceiling 91.0 below realised 97 -- a ceiling that the
+    week itself beat is not a ceiling
+
+Restoration verified by `md5sum -c` after every control. R112's diff guard
+earned its keep on the first attempt: it is now routine rather than a reaction.
+
+Regression-checked on GW15, a chipless week: ceiling 101, roles back to
+`BENCH`, every other figure unchanged.
+
+### A process failure worth recording
+
+The first attempt at this edit sliced the file from the wrong `best = None` —
+the one inside the function being inserted — and deleted 192 lines of
+`run_gw_review.py`, including the finality gate and the whole population
+section. It was caught by reading `git diff --stat` (`34 insertions, 192
+deletions` for a fix described as additive) and restored from a backup taken
+before the edit, verified byte-identical by md5 and `git status`.
+
+**R114: an index-based slice is not an edit, it is a guess about where the
+code is.** The retry used exact-string replacement with `assert count == 1` on
+every anchor, which is what should have been used first. The backup is the
+only reason this costs a paragraph instead of a day.
+
+### Status
+
+The reviewer is chip-aware. **Three of O85's four sites remain:** `plan_gw.py`
+still optimises `best_xi` under every chip, `run_live_chip.py` still prints its
+decision and never persists it, and the planner is still cash-blind and
+one week long. Nothing here touches the model.
+
+---
+
 # Appendix — script index
 
 | Script | Answers |
@@ -9290,10 +9400,11 @@ mechanism behind it. Six frozen gates remain.
 | `fpl2/run_xi_decomp.py` | How much of S72 was the XI and how much the armband? (S73, O63) |
 | `fpl2/run_2425.py` | Does removing Salah restore XI selection in 2024-25? (S74, S74b) |
 | `fpl2/run_formation.py` | Formation vs selection: what actually breaks 2024-25 (S75, M40) |
-| `fpl2/run_gw_review.py` | Score a finished gameweek's live forecast against what happened (S76, R102) |
+| `fpl2/run_gw_review.py` | Score a finished gameweek's live forecast against what happened (S76, R102); chip-aware from O87 |
 | `fpl2/run_regret_bench.py` | Where does a 15-gameweek regret stretch sit in the 8-season null? (O79, R106) |
 | `fpl2/run_mde_audit.py` | Is the MDE constant right, and what changes if not? (O80, R107) |
 | `fpl2/run_tiebreak.py` | How often does the greedy face an exact tie, and what is breaking it worth? (O83, R109) |
 | `fpl2/run_xi_policy.py` | Does the planner's XI+captain gain beat the simulator's per-player one? (O84, R110) |
 | `fpl2/run_g3.py` | G3 unfrozen: does winsorising the per-90 training targets pass its gate? (O86) |
 | `fpl2/run_g3_null.py` | Is G3's gate movement about the tail, or about perturbing targets at all? (O86, R112) |
+| `fpl2/tests/test_chip_review.py` | Does the reviewer score a week under the chip that was played? (O87, R113, R114) |

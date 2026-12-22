@@ -57,6 +57,64 @@ POS = {1: "GK", 2: "DEF", 3: "MID", 4: "FWD"}
 HOLDOUT_SPEARMAN = (0.661, 0.709)
 HOLDOUT_CALIB = (0.929, 1.002)
 
+# WHY THIS FILE KNOWS ABOUT CHIPS (R111). A chip changes WHAT SCORES, and a
+# reviewer blind to one scores the week under the wrong objective. O85 found
+# `plan_gw.py` chip-blind; this was the same blindness in the reviewer. On
+# 2026-12-22, reviewing GW16 2026-27, it printed a "perfect hindsight"
+# ceiling of 91 for a bench-boosted week that scored 97 -- A CEILING BELOW
+# THE REALISED SCORE -- because the ceiling ranged over the best XI while all
+# 15 were live. The true chip-aware ceiling was 102.
+CHIP_LABEL = {
+    "bboost": "BENCH BOOST -- all 15 score",
+    "3xc": "TRIPLE CAPTAIN -- the armband is worth 3x",
+    "freehit": "FREE HIT -- this squad was for one week only",
+    "wildcard": "WILDCARD",
+    "manager": "ASSISTANT MANAGER",
+}
+
+
+def scores_all_15(chip) -> bool:
+    """Bench boost, and only bench boost, pays the bench."""
+    return chip == "bboost"
+
+
+def captain_copies(chip) -> int:
+    """Extra copies of the captain's score: 2 under triple captain, else 1."""
+    return 2 if chip == "3xc" else 1
+
+
+def hindsight_ceiling(sq, chip=None):
+    """
+    The most these 15 could have scored UNDER THE CHIP THAT WAS PLAYED.
+
+    Returns (points, formation), or None if no legal XI can be built. Under
+    bench boost the formation is None: every slot scores, so the shape cannot
+    change the total, and naming one would imply a choice that did not exist.
+
+    Hindsight still has no null attached (O83/R110). Making it chip-aware
+    makes it CORRECT, not meaningful: a ceiling is not a verdict on the
+    decisions that were actually taken.
+    """
+    cc = captain_copies(chip)
+    if scores_all_15(chip):
+        return float(sq.actual.sum() + cc * sq.actual.max()), None
+    best = None
+    for nd in range(3, 6):
+        for nm in range(2, 6):
+            nf = 10 - nd - nm
+            if not 1 <= nf <= 3:
+                continue
+            sel = pd.concat([sq[sq.pos == "GK"].nlargest(1, "actual"),
+                             sq[sq.pos == "DEF"].nlargest(nd, "actual"),
+                             sq[sq.pos == "MID"].nlargest(nm, "actual"),
+                             sq[sq.pos == "FWD"].nlargest(nf, "actual")])
+            if len(sel) != 11:
+                continue
+            tot = float(sel.actual.sum() + cc * sel.actual.max())
+            if best is None or tot > best[0]:
+                best = (tot, f"{nd}-{nm}-{nf}")
+    return best
+
 
 def get(u):
     return json.load(urllib.request.urlopen(
@@ -223,42 +281,41 @@ def main():
         print("\n(no FPL_ENTRY set -- squad section skipped)")
         return
     pk = get(f"{API}/entry/{ENTRY}/event/{gw}/picks/")
+    chip = pk.get("active_chip")
     mult = {p["element"]: p["multiplier"] for p in pk["picks"]}
+    slot = {p["element"]: p["position"] for p in pk["picks"]}
     sq = f[f.id.isin(mult)].copy()
     sq["mult"] = sq.id.map(mult)
+    sq["slot"] = sq.id.map(slot)
+    # Under bench boost every multiplier is 1, so `mult` cannot tell a bench
+    # slot from a starting one -- the pick's POSITION can. BOOST marks a slot
+    # that would normally have sat out and scored anyway.
     sq["role"] = np.where(sq.mult >= 2, "CAPT",
-                          np.where(sq.mult == 1, "XI", "BENCH"))
+                          np.where(sq.slot <= 11, "XI",
+                                   "BOOST" if scores_all_15(chip) else "BENCH"))
     sq = sq.sort_values(["role", "xp"], ascending=[True, False])
     print("\n" + "=" * 66)
     print(f"YOUR SQUAD -- scored {pk['entry_history']['points']} "
           f"vs a GW average of {ev['average_entry_score']}")
+    print(f"  chip: {CHIP_LABEL.get(chip, chip) if chip else 'none'}")
     print("=" * 66)
     out = sq[["name", "pos", "club", "role", "xp", "actual", "minutes"]].copy()
     out["err"] = out.actual - out.xp
     print(out.to_string(index=False, float_format=lambda x: f"{x:6.2f}"))
-    xi = sq[sq.mult > 0]
+    xi = sq if scores_all_15(chip) else sq[sq.slot <= 11]
+    lab = "all 15" if scores_all_15(chip) else "XI    "
     print(f"\n  squad15 xp {sq.xp.sum():6.2f} vs actual {sq.actual.sum():.0f}")
-    print(f"  XI      xp {xi.xp.sum():6.2f} vs actual {xi.actual.sum():.0f}")
+    print(f"  {lab}  xp {xi.xp.sum():6.2f} vs actual {xi.actual.sum():.0f}"
+          f"   <- what actually scored")
     print(f"  within-squad spearman {sq.xp.corr(sq.actual, method='spearman'):.3f}"
           f"   <- n=15, below anything this project reads")
 
-    best = None
-    for nd in range(3, 6):
-        for nm in range(2, 6):
-            nf = 10 - nd - nm
-            if not 1 <= nf <= 3:
-                continue
-            sel = pd.concat([sq[sq.pos == "GK"].nlargest(1, "actual"),
-                             sq[sq.pos == "DEF"].nlargest(nd, "actual"),
-                             sq[sq.pos == "MID"].nlargest(nm, "actual"),
-                             sq[sq.pos == "FWD"].nlargest(nf, "actual")])
-            if len(sel) != 11:
-                continue
-            tot = sel.actual.sum() + sel.actual.max()
-            if best is None or tot > best[0]:
-                best = (tot, f"{nd}-{nm}-{nf}")
+    best = hindsight_ceiling(sq, chip)
     if best:
-        print(f"\n  perfect hindsight from these 15: {best[0]:.0f} ({best[1]})")
+        pts, shape = best
+        extra = (f" ({shape})" if shape else
+                 "  -- every slot scored, so there was no formation to get right")
+        print(f"\n  perfect hindsight from these 15: {pts:.0f}{extra}")
         print("    ^ hindsight has NO null attached. It is not a verdict on "
               "the decisions,\n      and this project does not have the "
               "shuffle control that would make it one.")
