@@ -9341,6 +9341,234 @@ one week long. Nothing here touches the model.
 
 ---
 
+## S77 — GW16 and GW17 scored; three live weeks now, and the ranking has not broken
+
+Continues S76, which scored GW15. Measured 2026-12-28, after GW17 reached
+`finished=True, data_checked=True` at roughly 12:40 UTC. GW16 was re-scored
+the same day from its archive, so both weeks in this entry were produced by
+the same (post-O87, chip-aware) reviewer.
+
+**Both forecasts are genuinely ex-ante**, and this time by construction
+rather than by luck -- `C.proj_archive(decide_gw)` (O76) keeps one file per
+week being decided, so the GW15 near-miss of S76 cannot recur:
+
+| week | archive written | deadline | information through |
+|---|---|---|---|
+| GW16 | 2026-12-18T16:14:57Z | 2026-12-19 18:00 UTC | GW15 |
+| GW17 | 2026-12-24T07:20:01Z | 2026-12-26 11:00 UTC | GW16 |
+
+Nothing was refitted to score either.
+
+### Headline, three live weeks
+
+| | GW15 (S76) | GW16 | GW17 |
+|---|---:|---:|---:|
+| players with a fixture | 679 | 683 | 686 |
+| sum xp | 761.2 | 785.4 | 752.9 |
+| sum actual | 924.0 | 921.0 | 921.0 |
+| ratio xp/actual | 0.824 | 0.853 | 0.817 |
+| **spearman** | **0.6793** | **0.7269** | **0.7213** |
+| MAE | 1.150 | 1.073 | 1.032 |
+| RMSE | 2.264 | 2.134 | 2.044 |
+| minutes spearman | 0.7802 | 0.7875 | 0.7692 |
+| predicted starters / actual 60+ | 204 / 206 | 203 / 204 | 201 / 208 |
+
+**The ranking statistic has held for three weeks.** The holdout band for
+this engine is 0.661-0.709. GW15 sat inside it; GW16 and GW17 sat above it.
+
+**What that does NOT establish, and the reviewer says so in its own
+output.** "OUTSIDE" is printed without a direction claim for a reason. The
+band is the spread of a SEASON-level holdout spearman; a single gameweek is
+a different statistic with a different sampling distribution, and reading a
+one-week 0.7269 as "better than holdout" borrows a threshold across
+statistics -- R27, exactly. The honest reading is the weaker one: **three
+live weeks produced nothing that looks like a broken ranking.** That is
+worth having and it is not a win.
+
+### The level gap is appearance mass again (R102)
+
+The same decomposition as S76, twice more:
+
+| | GW16 | | | GW17 | | |
+|---|---:|---:|---:|---:|---:|---:|
+| cohort | n | sum xp | ratio | n | sum xp | ratio |
+| played 60+ | 204 | 515.1 | 0.656 | 208 | 496.3 | 0.604 |
+| played 1-59 | 106 | 149.3 | 1.098 | 98 | 122.1 | 1.233 |
+| **did not play** | **373** | **121.0** | -- | **380** | **134.5** | -- |
+
+373 and 380 players carried 121.0 and 134.5 points of appearance
+probability and returned nothing. Nobody knew which.
+
+**A coincidence worth defusing before someone reads it as a bug.** The
+"60+ cohort rescaled to 90 min" line prints **848.1 in both weeks**, from
+different cohorts (204 vs 208 players) and different inputs (515.1 vs 496.3
+sum xp). It is not a frozen constant: re-run at six decimals the two values
+are **848.149578** and **848.144119**. Two separate processes, two separate
+pickles, one computed expression with no literal in it. It is a collision at
+one decimal place and nothing more. (Checked with a scratchpad copy of the
+reviewer differing only in that format string; the repo file's md5 was
+verified unchanged afterwards and `git status` was clean.)
+
+The caveat on that line still stands and is still the important part: it
+conditions on an outcome and cannot be promoted to a calibration
+measurement.
+
+### Calibration by decile
+
+Monotone 1 to 10 in both weeks with no inversions. The under-prediction sits
+where S76 found it -- deciles 6 and 7, rotation-risk players given 17-33
+expected minutes who played 26-45. GW16 decile 10: 3.59 xp against 4.36
+actual. GW17 decile 10: 3.45 against 4.04.
+
+### Where the top end landed
+
+| | GW16 | GW17 |
+|---|---:|---:|
+| top 15 by xp: sum xp | 63.6 | 62.1 |
+| top 15 by xp: sum actual | **93** | **54** |
+
+Two weeks, opposite outcomes, same process. GW16 was the model's good week
+at the top end (Haaland 13, B.Fernandes 15, Calvert-Lewin 11, Groß 8);
+GW17 was its bad one (Thiago 2, Calvert-Lewin 2, Groß 3, Gibbs-White 2, all
+on 90 minutes). **n = 1 each way. Neither is evidence of anything.**
+
+The week's actual top scorers remain largely invisible, as in S76:
+
+| week | player | actual | xp | xp rank |
+|---|---|---:|---:|---:|
+| GW16 | Alysson | 15 | 1.76 | 208 |
+| GW16 | Gakpo | 15 | 1.61 | 223 |
+| GW16 | James | 11 | 0.91 | 321 |
+| GW17 | João Pedro | 17 | 1.26 | **264** |
+| GW17 | Hinshelwood | 16 | 1.82 | 191 |
+| GW17 | Gusto | 10 | 1.35 | 250 |
+
+### The live squad
+
+| | GW16 | GW17 |
+|---|---:|---:|
+| scored | **97** | **68** |
+| GW average | 68 | 60 |
+| transfers / hits | 1 / 0 | **0** / 0 |
+| chip | **bench boost** | none |
+| points on bench | 0 (boosted) | 5 |
+| overall rank | 5,799,040 -> **4,702,031** | -> **4,509,652** |
+| GW rank | 728,460 | 3,243,520 |
+| season total | 869 | 937 |
+| within-squad spearman | 0.503 | 0.518 |
+| perfect hindsight from the 15 | 102 | **69** |
+
+Within-squad spearman at n = 15 is below anything this project reads, in
+both weeks. Hindsight still has no null attached (O83) and is not a verdict.
+
+**GW16: the bench boost returned 11.** The four boosted slots gave Trafford
+6, Neto 2, Truffert 2, N.Williams 1 (on 6 minutes). The week was carried by
+Barnes (3.64 -> 18), De Cuyper (3.57 -> 14) and the Haaland armband (13).
+Whether 11 is a good or bad return for a bench boost is not answerable here:
+there is no null for it, and O75's chip-timing work never produced one.
+
+**GW17: the XI came within 1 point of the ceiling.** 68 scored against a
+hindsight ceiling of 69 from the same fifteen. The planner's own section-A
+XI would have started Neto (2, actually benched) over N.Jackson (9) -- the
+user's XI beat the shipped recommendation by **7**, with captain and vice
+identical. **This is n = 1 with no null and is NOT evidence the optimiser is
+wrong.** It is recorded because it is the first live week where the XI
+decision can be checked against both a ceiling and the tool's own answer,
+and the tool lost.
+
+**The GW17 transfer that was not made was worth +9** -- Barry 2,
+Calvert-Lewin 11. The ledger should be precise about why that is not a
+vindication of the recommendation: Calvert-Lewin's xp for GW17 was **2.0 at
+rank 4**. The transfer would have been right for a reason the model did not
+have. A +9 drawn from an 11-point haul the forecast did not see is luck
+landing on the correct side of a coin the process never flipped.
+
+**Wirtz is the standing hole.** 4.22 -> 6 (90 min) in GW16, then 4.05 -> 1
+on **19 minutes** in GW17. Third consecutive week of being priced as a
+nailed starter. Not investigated here.
+
+### R115 — the provisional gameweek average is not a draft of the final one
+
+Three weeks, three times the field moved up and the user's score did not:
+
+| week | provisional average | final average | user's score |
+|---|---:|---:|---:|
+| GW15 (S76) | 50 | 55 | 76, unchanged |
+| GW16 | 65 | 68 | 97, unchanged |
+| GW17 | 57 | 60 | 68, unchanged |
+
+**R115: scoring a provisional week compares your settled total against
+everyone else's partial one, and the error has a direction -- it flatters
+you, every time, by 3 to 5 points of average.** S76 said this once; three
+weeks now say it with a consistent sign. The `finished and data_checked`
+gate in `run_gw_review.py` is the only thing standing between this project
+and a systematically optimistic weekly record. It blocked GW16 for two days
+and was right to.
+
+### Two findings turned up while running these weeks, NOT investigated
+
+Recorded here because they would otherwise be lost (R93), not because they
+have been worked on.
+
+**1. The planner's four-week horizon is gated by a one-week ranking.**
+`plan_gw.py` cuts the transfer table with `T.head(10)` sorted by ONE-WEEK
+gain, and section D then scores the horizon only over those ten rows. A
+scratchpad copy widened to 400 surfaced Mendy (+3.67 horizon), Ajayi
+(+3.49) and Barry -> Calvert-Lewin (+3.31), none of which the shipped run
+could see. This is a **fourth face of O85's "one week, statelessly"** and
+the one that most directly contradicts O84's premise, since O84 bench-tested
+a horizon objective that the shipped tool cannot actually reach past the
+one-week top ten.
+
+**2. O76's "ex-ante by construction" holds only until the deadline passes,
+and nothing enforces it.** `run_live_project.py` takes the week it is
+deciding from the API's `is_next`, which keeps reading the same gameweek
+AFTER that week's deadline. A post-deadline re-run therefore overwrites the
+ex-ante archive with a forecast built on information the decision could not
+have had, and `run_gw_review.py` has **no check on the archive's `written`
+timestamp against the deadline** -- it would score the replacement without
+complaint. On 2026-12-26 at 11:16 UTC, sixteen minutes after the GW17
+deadline, a re-run was requested and refused for this reason; the archive
+was verified still dated 24 Dec. **The fix is cheap and not applied:** stamp
+the deadline into the archive, and have the reviewer refuse a forecast
+written after it.
+
+### A process failure, recorded
+
+**The GW17 deadline was missed.** The planner was run on 24 Dec and produced
+a recommendation; nothing was set to watch the clock, and the week was
+entered with the recommendation unexecuted and the free transfer rolled.
+The GW16 Friday planner task had failed the same way for a different reason
+-- it existed on disk and was never registered with the scheduler, which was
+not checked. Both are the same omission: **a scheduled thing is not set up
+until it has been seen in the scheduler's own list.** The GW18 alarm was
+verified present before being reported.
+
+### What is NOT established
+
+**n = 3 gameweeks.** There is still no null for a single-week calibration
+ratio, and the spearman-vs-band comparison is the only figure in this entry
+with any reference behind it -- and it is a cross-statistic comparison that
+R27 warns against. Everything else is description.
+
+**The squad results are not attributable to the model.** 97 and 68 against
+averages of 68 and 60 are two draws from a distribution whose width this
+project has measured (S72b/S73b, eight seasons) and this entry has not
+benchmarked against. O79 did that work for GW1-15 and found the excess was
+entirely the armband; it has not been redone with GW16-17 included.
+
+### Reproducing this
+
+```
+cd fpl2 && OMP_NUM_THREADS=4 FPL_ENTRY=<id> ../.venv/bin/python run_gw_review.py 16
+cd fpl2 && OMP_NUM_THREADS=4 FPL_ENTRY=<id> ../.venv/bin/python run_gw_review.py 17
+```
+
+Both refit nothing and both read `C.proj_archive(gw)`. Every figure above
+came from those two runs and from `entry/<id>/history/`.
+
+---
+
 # Appendix — script index
 
 | Script | Answers |
