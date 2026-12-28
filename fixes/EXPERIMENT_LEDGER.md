@@ -9063,7 +9063,8 @@ is used to make, and which does not say so where it is read.
 
 ### Not fixed
 
-Recorded only. Three fixes are implied and none is applied:
+Recorded only. Three fixes are implied and none is applied.
+*(All three applied since: 1 remains open, 2 in O89, 3 in O90.)*
 
 1. `run_live_chip.py` should `C.stamp` its decision so `plan_gw.py` can read
    it (the O74 pattern, which exists and works).
@@ -9921,6 +9922,147 @@ the model.
 
 ---
 
+## O90 — the planner now says what the bank holds after the move, and what that forecloses
+
+O85's second and third sites, closed together because they are one question.
+With O87 (reviewer) and O89 (planner chip), this leaves one of the four.
+
+### The defect
+
+`plan_gw.py` ranked on xp gain and printed `spend`. **`spend` is what the move
+costs; it is not what is left for the next one.** At GW17 the recommended
+`N.Williams -> Muharemović` spent £0.6m of a £1.2m bank and the user's intended
+`Barry -> Calvert-Lewin` needed £0.7m -- **short by £0.1m**, with nothing on
+screen saying so.
+
+O85's third site is the same shape: Trafford is Leeds, so `Muharemović` plus
+`Calvert-Lewin` would be three Leeds players. The planner enforced the cap for
+the transfer in hand and reported `squad clubs: none beyond 2` -- true of the
+squad owned, uninformative about the squad the user was two moves from owning.
+
+**"Can I still afford him?" and "would he be a third Leeds player?" are one
+two-move question**, so they are answered by one function or neither is
+answered.
+
+### The fix
+
+* **`bank_aft` on every row** of the transfer table, and under the
+  recommendation in words.
+* **`FPL_TARGET="Name, Name"`** adds a column per target: `ok`, `-£x.xm` when
+  the bank cannot reach it even by selling the dearest player in that
+  position, `NxCLU` when it is affordable but would put N in one club, `own`
+  when it is already yours.
+* **The club check uses both caps**: over `C.MAX_PER_CLUB` (3) reads ILLEGAL,
+  over `CLUB_CAP` (2, the default) reads as a breach of the user's own
+  preference and says it is legal. R66 is a preference and is now printed as
+  one rather than enforced or ignored.
+* **The selling-price caveat is in the OUTPUT** (R111 again), next to the bank
+  line it conditions, instead of in the docstring where it has sat since the
+  file was written.
+
+### "Reachable" was the easy answer and the wrong one
+
+The first version printed `ok` whenever ANY sale reached the target. Run live
+for GW18 with `FPL_TARGET="Calvert-Lewin"` it said `ok` -- correctly, and
+uselessly:
+
+```
+Calvert-Lewin stays reachable: sell N.Jackson (£7.0m), leaving £1.1m
+   -- but your cheapest FWD, Barry (£5.7m), is £0.2m short
+```
+
+The only route to the target sells a starter. A bare `ok` hides exactly the
+thing O85 was about, so the detail now names the cheapest sale that does NOT
+reach it and the gap. **The judgement stays with the human; the arithmetic
+does not.**
+
+That is the same squad and the same shortfall as GW17, one week later and
+£0.1m wider.
+
+### What it found on the live GW18 bench
+
+Six of the top ten transfers by one-week gain are Leeds defenders. Every one
+of them turns a later `Calvert-Lewin` move into a **third Leeds player**:
+
+| out -> in | spend | bank after | Calvert-Lewin |
+|---|---:|---:|---|
+| N.Williams -> Hall (NEW) | +£0.5m | £0.6m | ok |
+| Truffert -> Hall (NEW) | -£0.2m | £1.3m | ok |
+| Truffert -> Muharemović (LEE) | +£0.1m | £1.0m | **3xLEE** |
+| N.Williams -> Muharemović (LEE) | +£0.8m | £0.3m | **3xLEE** |
+| Mfuni -> Bogle (LEE) | +£0.9m | £0.2m | **3xLEE** |
+
+The ranking column does not know any of this and should not: these are
+constraints on the NEXT decision, not a correction to this one's xp. The point
+is that they are now on the same screen.
+
+### What this does NOT establish
+
+**No gain is claimed.** This is an interface fix, as O85 said the whole class
+was: "a tool whose scope is narrower than the decision it is used to make, and
+which does not say so where it is read." Nothing here changes a projection, an
+optimiser, or a ranking -- the live no-chip run is identical in every xp and
+gain figure before and after.
+
+**Affordability remains MILDLY OPTIMISTIC and now says so.** Prices are
+`now_cost`; a player who has risen sells for less (you keep half the profit),
+measured at about £1.0m across a full squad. A move reading as just affordable
+may not be. The number is printed with that sentence attached.
+
+**One sale, one position.** `target_reach` assumes you buy the target by
+selling one player in the same position. That is the ordinary route, not the
+only one, and the function does not search two-move combinations. It is a
+disclosure, not an optimiser.
+
+### Controls
+
+22 tests (`fpl2/tests/test_cash.py`), suite 481 -> **503**. Sixteen negative
+controls, each reverting the FIX (R81), each diffed before reporting (R112),
+md5-verified after:
+
+| control | result |
+|---|---|
+| the bank left is ignored (cash-blind again) | 4 failed |
+| affordability comparison inverted | 9 failed |
+| the DEAREST sale reported instead of the cheapest | 3 failed |
+| the "your cheapest is short" clause dropped | 1 failed |
+| the player you sell still counts towards the cap | 1 failed |
+| soft and hard caps swapped | 1 failed |
+| the club cap not checked at all | 2 failed |
+| out-of-reach reported as ok | 2 failed |
+| a substring beats an exact name | 1 failed |
+| an ambiguous name silently takes the first match | 1 failed |
+| an unknown name skipped without complaint | 1 failed |
+| the float tolerance dropped | 3 failed |
+| a target already owned treated as buyable | 1 failed |
+| **`bank_aft` is just the bank** | **4 failed (was 0 -- see below)** |
+| `spend` has the wrong sign | 4 failed |
+| the concentration price not charged | 1 failed |
+
+**THE HEADLINE OF THIS FIX WAS VACUOUS ON THE FIRST PASS.** Breaking
+`bank_aft` outright -- replacing `bank - spend` with `bank` -- left all
+sixteen tests passing. The column was built inline inside `main()`, which is
+unreachable from a test, so the one number O85 actually asked for was the one
+number nothing checked. The row builder came out to module level as
+`candidate_row(...)` and six tests now cover it.
+
+Fifth entry in a row to catch a vacuous control (O83, O84, O86, O88, this),
+and the first where the gap was in the PRIMARY deliverable rather than a
+secondary assertion. R112 found it because the control was run at all; the
+habit of running a control even when the fix is "obviously" correct is what
+turned an untested headline into a tested one.
+
+### Status
+
+**Three of O85's four sites fixed** (O87 reviewer, O89 planner chip, O90 cash
+and club). Remaining: `run_live_chip.py` still prints its decision and never
+persists it, which is why O89 needs an environment variable. The planner is no
+longer one week long in its candidate set (O88) nor stateless about money, but
+it still models exactly one transfer -- the budget constraint linking this week
+to next is DISCLOSED now, not optimised. Nothing here touches the model.
+
+---
+
 # Appendix — script index
 
 | Script | Answers |
@@ -9990,3 +10132,4 @@ the model.
 | `fpl2/tests/test_chip_review.py` | Does the reviewer score a week under the chip that was played? (O87, R113, R114) |
 | `fpl2/tests/test_horizon_candidates.py` | Does section D score EVERY legal transfer over the horizon, and stop where the forecast stops? (O88, R113, R116) |
 | `fpl2/tests/test_chip_objective.py` | Does the planner price the week under the chip that will be played? (O89, R111) |
+| `fpl2/tests/test_cash.py` | Does the planner say what the bank holds after the move, and what that forecloses? (O90, R111, R112) |

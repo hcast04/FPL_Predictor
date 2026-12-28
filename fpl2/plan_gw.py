@@ -59,6 +59,21 @@ CLUB_PENALTY = float(os.environ.get("CLUB_PENALTY", "0.0"))
 # the two scripts -- and this way the tool at least says which week it priced.
 CHIP = (os.environ.get("FPL_CHIP") or "").strip().lower() or None
 
+# CASH. O85's second site: the planner ranks on xp gain and prints `spend`,
+# and nothing in it knows that spending the bank forecloses a move it was
+# never asked about. At GW17 the recommended N.Williams -> Muharemovic spent
+# GBP0.6m of a GBP1.2m bank; the user's intended Barry -> Calvert-Lewin needed
+# GBP0.7m. SHORT BY GBP0.1m, and nothing on screen said so -- `spend` is what
+# this move costs, not what is left for the next one.
+#
+# FPL_TARGET names the players you are saving for, comma separated. Each one
+# gets a column saying whether this week's move leaves it reachable, who you
+# would have to sell to reach it, and whether buying it would breach the club
+# cap -- which is O85's THIRD site, because "can I still get him?" and "would
+# he be a third Leeds player?" are the same two-move question.
+TARGETS = [t.strip() for t in (os.environ.get("FPL_TARGET") or "").split(",")
+           if t.strip()]
+
 
 def check_chip(chip):
     """A misspelt chip must stop the run, not quietly price a chipless week."""
@@ -81,6 +96,110 @@ def objective_label(chip) -> str:
 def bench_role(chip) -> str:
     """Under bench boost the bench is not a bench; it is four more starters."""
     return "BOOST" if optimise.scores_all_15(chip) else "BENCH"
+
+
+def target_reach(target, squad_after, bank_left, soft_cap, hard_cap):
+    """
+    Can `target` still be bought NEXT week, after this week's move?
+
+    Returns (verdict, detail). `verdict` is the short form for a table column:
+    "own", "ok", "-GBPx.xm" when the bank cannot reach it even by selling the
+    most expensive player in that position, or "NxCLU" when it could be bought
+    but would put too many players in one club.
+
+    WHAT IT ASSUMES, because this is the kind of claim that gets read as
+    stronger than it is:
+
+    * You buy the target by selling ONE player in the same position. That is
+      the ordinary route and not the only one.
+    * "Reachable" means the cheapest sale that gets there, which may still be
+      a player you want to keep. The detail string names them, so the judgement
+      stays with the human.
+    * Prices are `now_cost`, so affordability is MILDLY OPTIMISTIC -- a player
+      who has risen sells for less than he is listed at (you keep half the
+      profit). The whole-squad haircut measured about GBP1.0m across 15, so a
+      move that reads as just affordable may not be. The output says this next
+      to the number rather than in a docstring (R111).
+    """
+    if (squad_after["name"] == target["name"]).any():
+        return "own", f"{target['name']} is already in the squad"
+    same = squad_after[squad_after.position.eq(target.position)]
+    if same.empty:
+        return "--", (f"no {target.position} in the squad to sell for "
+                      f"{target['name']}")
+    reach = bank_left + same.cost
+    ok = same[reach >= target.cost - 1e-9]
+    if ok.empty:
+        best = same.loc[same.cost.idxmax()]
+        short = target.cost - (bank_left + best.cost)
+        return (f"-£{short:.1f}m",
+                f"{target['name']} (£{target.cost:.1f}m) is £{short:.1f}m out "
+                f"of reach even selling {best['name']} (£{best.cost:.1f}m)")
+    seller = ok.loc[ok.cost.idxmin()]
+    kept = squad_after[squad_after["name"].ne(seller["name"])]
+    n_club = int((kept.team == target.team).sum()) + 1
+    detail = (f"{target['name']} stays reachable: sell {seller['name']} "
+              f"(£{seller.cost:.1f}m), leaving "
+              f"£{bank_left + seller.cost - target.cost:.1f}m")
+    # NAME THE CHEAPEST SALE THAT DOES NOT REACH IT. "Reachable" is true of a
+    # route the user may not want: at GW17 the intended Barry -> Calvert-Lewin
+    # was short by GBP0.1m while selling a starter would have worked, and a bare
+    # "ok" hides exactly the thing O85 was about.
+    cheapest = same.loc[same.cost.idxmin()]
+    if cheapest["name"] != seller["name"]:
+        gap = target.cost - (bank_left + cheapest.cost)
+        detail += (f"   -- but your cheapest {target.position}, "
+                   f"{cheapest['name']} (£{cheapest.cost:.1f}m), is "
+                   f"£{gap:.1f}m short")
+    if n_club > hard_cap:
+        return (f"{n_club}x{target.team}",
+                f"{detail} -- but that is {n_club} {target.team} players, over "
+                f"FPL's limit of {hard_cap}. ILLEGAL.")
+    if n_club > soft_cap:
+        return (f"{n_club}x{target.team}",
+                f"{detail} -- but that is {n_club} {target.team} players, over "
+                f"your cap of {soft_cap} (legal; R66 is a preference)")
+    return "ok", detail
+
+
+def candidate_row(out_row, in_row, bank, base, total, club_delta, new_cap):
+    """
+    One row of the transfer table.
+
+    `bank_aft` is the whole point of O90. `spend` is what THIS move costs;
+    `bank_aft` is what is left for the NEXT one, and the planner printed only
+    the first. At GW17 that difference was GBP0.1m and a move the user wanted.
+
+    `gain` is net of the concentration price and `raw_gain` is before it, so a
+    squad already over the cap is not charged for standing still.
+    """
+    spend = float(in_row.cost) - float(out_row.cost)
+    return {"out": out_row["name"], "out_xp": out_row.xp,
+            "in": in_row["name"], "in_team": in_row.team, "in_xp": in_row.xp,
+            "spend": spend, "bank_aft": bank - spend,
+            "gain": total - base - club_delta,
+            "raw_gain": total - base, "club_cost": -club_delta,
+            "new_cap": new_cap}
+
+
+def resolve_target(pool, name):
+    """
+    A named target to the row it means. Returns (row, complaint).
+
+    Exactly one of the two is None. A name that matches nothing, or matches
+    several players, yields a complaint rather than a quiet skip: a column
+    that disappears reads as "fine", which is the opposite of what happened.
+    """
+    exact = pool[pool.name.str.lower().eq(name.lower())]
+    hit = exact if len(exact) else pool[
+        pool.name.str.lower().str.contains(name.lower(), regex=False)]
+    if hit.empty:
+        return None, f"FPL_TARGET {name!r} matches no player -- NOT checked"
+    if len(hit) > 1:
+        return None, (f"FPL_TARGET {name!r} is ambiguous "
+                      f"({', '.join(hit.name.head(6))}) -- NOT checked. "
+                      f"Use the full web name.")
+    return hit.iloc[0], None
 
 
 def get(u):
@@ -340,6 +459,9 @@ def main():
                   f" -> {r['xp']:.2f}   {(r['news'] or '')[:44]}")
         print()
     print(f"GW{nxt['id']} deadline {nxt['deadline_time']} | bank £{bank:.1f}m")
+    print("  prices are now_cost, so affordability is MILDLY OPTIMISTIC: a "
+          "player who has risen\n  sells for less than he is listed at "
+          "(about £1.0m across a full squad)")
     print(f"squad resolved: {len(squad)}/15")
     if CHIP:
         print(f"CHIP: {optimise.CHIP_LABEL[CHIP]}")
@@ -414,23 +536,51 @@ def main():
                 # squad already over the cap is not penalised for standing still
                 dp = (cc.penalty(club, CLUB_CAP, CLUB_PENALTY)
                       - cc.penalty(squad.team, CLUB_CAP, CLUB_PENALTY))
-                rows.append({"out": o["name"], "out_xp": o.xp, "in": i["name"],
-                             "in_team": i.team, "in_xp": i.xp,
-                             "spend": i.cost - o.cost, "gain": tot - base - dp,
-                             "raw_gain": tot - base, "club_cost": -dp,
-                             "new_cap": nc["name"]})
+                rows.append(candidate_row(o, i, bank, base, tot, dp,
+                                          nc["name"]))
     T = pd.DataFrame(rows)
     if T.empty:
         print("  no legal transfer found"); return
     T = T.sort_values("gain", ascending=False).reset_index(drop=True)
-    T_SHOW = T.head(SHOW_B)
-    cols = ["out", "out_xp", "in", "in_team", "in_xp", "spend", "gain", "new_cap"]
+    T_SHOW = T.head(SHOW_B).copy()
+
+    # NAMED TARGETS. An unresolvable name is reported, never skipped: a column
+    # that quietly disappears is worse than no column, because the absence
+    # reads as "fine".
+    tgts = []
+    for nm in TARGETS:
+        row, complaint = resolve_target(pool, nm)
+        if complaint:
+            print(f"  !! {complaint}")
+        else:
+            tgts.append(row)
+
+    def squad_after(out_name, in_name, in_team):
+        """The fifteen you would own after this candidate swap."""
+        inc = avail[avail.name.eq(in_name) & avail.team.eq(in_team)]
+        keep = squad[squad.name.ne(out_name)]
+        if inc.empty:
+            return keep
+        return pd.concat([keep, inc.iloc[0:1]], ignore_index=True)
+
+    for t in tgts:
+        col, det = [], []
+        for _, r in T_SHOW.iterrows():
+            v, d = target_reach(t, squad_after(r["out"], r["in"], r["in_team"]),
+                                r["bank_aft"], CLUB_CAP, C.MAX_PER_CLUB)
+            col.append(v); det.append(d)
+        T_SHOW[t["name"][:10]] = col
+        T_SHOW[f"_detail_{t['name']}"] = det
+    cols = ["out", "out_xp", "in", "in_team", "in_xp", "spend", "bank_aft",
+            "gain", "new_cap"]
     if CLUB_PENALTY:
-        cols = ["out", "in", "in_team", "spend", "raw_gain", "club_cost",
-                "gain", "new_cap"]
+        cols = ["out", "in", "in_team", "spend", "bank_aft", "raw_gain",
+                "club_cost", "gain", "new_cap"]
+    cols += [t["name"][:10] for t in tgts]
     print(T_SHOW[cols].to_string(index=False, formatters={
         "out_xp": "{:.2f}".format, "in_xp": "{:.2f}".format,
-        "spend": "£{:+.1f}m".format, "gain": "{:+.2f}".format,
+        "spend": "£{:+.1f}m".format, "bank_aft": "£{:.1f}m".format,
+        "gain": "{:+.2f}".format,
         "raw_gain": "{:+.2f}".format, "club_cost": "{:+.2f}".format}))
     print(f"  showing the top {len(T_SHOW)} of {len(T):,} legal transfers by "
           f"THIS WEEK's gain; section D re-ranks all {len(T):,} over the horizon")
@@ -442,6 +592,18 @@ def main():
           f"{top['gain']:+.2f} xp, spend £{top['spend']:+.1f}m")
     print(f"  shipped policy takes it if gain > {MIN_GAIN} -> "
           f"{'TAKE IT' if top['gain'] > MIN_GAIN else 'HOLD (below threshold)'}")
+    print(f"  bank after it: £{top['bank_aft']:.1f}m of £{bank:.1f}m")
+    if tgts:
+        print("\n  NEXT-WEEK TARGETS, if you take the move above:")
+        first = T_SHOW.iloc[0]
+        for t in tgts:
+            print("   " + first["_detail_" + t["name"]])
+        print("  column key: ok = still reachable | -£x.xm = short by that "
+              "much even\n  selling your dearest player in that position | "
+              "NxCLU = reachable but N in one club")
+    elif not TARGETS:
+        print("  (set FPL_TARGET=\"Name, Name\" to see whether a move you are "
+              "saving for survives this one)")
 
     # show the resulting XI, because "is the incoming player even starting?"
     # is the first thing anyone asks and the pre-transfer table cannot say
