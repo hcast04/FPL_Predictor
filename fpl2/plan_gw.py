@@ -51,13 +51,20 @@ CLUB_PENALTY = float(os.environ.get("CLUB_PENALTY", "0.0"))
 # reads at a deadline. So the objective is now printed above every table, and
 # naming the chip changes the objective rather than only the prose.
 #
-# WHY AN ENVIRONMENT VARIABLE AND NOT THE API. Before the deadline there is
-# nothing to read: `active_chip` appears on the picks endpoint only once the
-# week has started. `run_live_chip.py` computes a recommendation and prints
-# it without ever persisting it (O85, still unfixed), so there is no artefact
-# to join to either. Until there is one, the human carries the chip between
-# the two scripts -- and this way the tool at least says which week it priced.
-CHIP = (os.environ.get("FPL_CHIP") or "").strip().lower() or None
+# WHERE THE CHIP COMES FROM (O91 closed the gap O89 had to work around).
+# `run_live_chip.py` now stamps its decision to `C.chip_archive(decide_gw)`,
+# so the planner reads the policy's answer instead of relying on a human
+# carrying it between two terminal outputs. Order of precedence:
+#
+#   1. FPL_CHIP=<chip>  -- you are playing this, whatever the policy said.
+#   2. FPL_CHIP=none    -- you are playing NOTHING, whatever the policy said.
+#   3. the stamped decision for THIS gameweek, if one exists.
+#   4. no chip, said out loud.
+#
+# A decision stamped for another week is reported and NOT used. That is the
+# O76 rule: an artefact keyed by the week it decided is the only kind a
+# consumer can check, and a chip call for GW17 is not one for GW18.
+CHIP_ENV = (os.environ.get("FPL_CHIP") or "").strip().lower() or None
 
 # CASH. O85's second site: the planner ranks on xp gain and prints `spend`,
 # and nothing in it knows that spending the bank forecloses a move it was
@@ -76,12 +83,78 @@ TARGETS = [t.strip() for t in (os.environ.get("FPL_TARGET") or "").split(",")
 
 
 def check_chip(chip):
-    """A misspelt chip must stop the run, not quietly price a chipless week."""
-    if chip is not None and chip not in optimise.CHIP_LABEL:
+    """
+    A misspelt chip must stop the run, not quietly price a chipless week.
+
+    "none" is legal and means NO CHIP, explicitly -- it is how you overrule a
+    stamped policy decision you have no intention of playing. Leaving the
+    variable unset is different: that defers to the stamp.
+    """
+    if chip in (None, "none"):
+        return None
+    if chip not in optimise.CHIP_LABEL:
         raise SystemExit(
             f"FPL_CHIP={chip!r} is not a chip. Use one of "
-            f"{', '.join(sorted(optimise.CHIP_LABEL))}, or unset it.")
+            f"{', '.join(sorted(optimise.CHIP_LABEL))}, 'none', or unset it.")
     return chip
+
+
+def chip_from_policy(path, decide_gw):
+    """
+    The chip `run_live_chip.py` decided FOR THIS WEEK. Returns (chip, note).
+
+    `chip` is None whenever the decision cannot be used, and `note` always
+    says why -- there is no silent branch here. A stale decision, a corrupt
+    file and a policy that said "play nothing" are three different facts and
+    the output distinguishes them, because treating the first as the third is
+    exactly how a chip week gets priced as a chipless one.
+    """
+    path = Path(path)
+    if not path.exists():
+        return None, (f"no chip decision stamped for GW{decide_gw} -- run "
+                      f"run_live_chip.py, or set FPL_CHIP")
+    try:
+        rec = json.loads(path.read_text())
+    except (ValueError, OSError) as e:                            # noqa: BLE001
+        return None, (f"{path.name} is unreadable ({type(e).__name__}) -- "
+                      f"IGNORED, assuming no chip")
+    got = rec.get("decide_gw")
+    if got != decide_gw:
+        return None, (f"{path.name} decides GW{got}, not GW{decide_gw} -- "
+                      f"IGNORED (O76: a chip call for one week is not a chip "
+                      f"call for another)")
+    dec = rec.get("decision")
+    prov = C.provenance(path) or {}
+    when = prov.get("written", "?")
+    if not dec:
+        return None, (f"the chip policy decided PLAY NOTHING for GW{decide_gw} "
+                      f"(stamped {when})")
+    if dec not in optimise.CHIP_LABEL:
+        return None, (f"{path.name} names {dec!r}, which is not a chip -- "
+                      f"IGNORED, assuming no chip")
+    return dec, (f"from the chip policy's decision for GW{decide_gw}, stamped "
+                 f"{when} by {prov.get('produced_by', 'an unknown script')}")
+
+
+def resolve_chip(env_chip, decide_gw, path):
+    """
+    Which chip the week is priced under, and the sentence explaining it.
+
+    The sentence is not decoration. O85's finding was that the planner's
+    objective was invisible where the decision was read (R111); a chip that
+    now arrives from a file instead of a human makes saying so MORE important,
+    not less, because nobody typed it.
+    """
+    stamped, stamp_note = chip_from_policy(path, decide_gw)
+    if env_chip == "none":
+        extra = (f"; the chip policy said {stamped}" if stamped else "")
+        return None, f"FPL_CHIP=none -- priced with NO CHIP by request{extra}"
+    if env_chip:
+        if stamped and stamped != env_chip:
+            return env_chip, (f"FPL_CHIP={env_chip} (yours) -- NOTE the chip "
+                              f"policy said {stamped} for GW{decide_gw}")
+        return env_chip, f"FPL_CHIP={env_chip} (set by you)"
+    return stamped, stamp_note
 
 
 def objective_label(chip) -> str:
@@ -364,7 +437,7 @@ def rank_horizon(T, sq_h, avail, wide, gws, chip=None, chip_gw=None):
 
 
 def main():
-    check_chip(CHIP)
+    check_chip(CHIP_ENV)
     out = pd.read_pickle(C.cache("fpl2_live_chip_out.pkl"))
     boot = get(f"{API}/bootstrap-static/")
     nxt = next(e for e in boot["events"] if e.get("is_next"))
@@ -390,6 +463,7 @@ def main():
     # fixture against Coventry and 2.42 on his actual GW8 fixture; Botman
     # 4.57 against 2.17. The whole plan was a week stale.
     target = int(nxt["id"])
+    chip, chip_note = resolve_chip(CHIP_ENV, target, C.chip_archive(target))
     proj_path = C.cache("fpl2_live_proj.pkl")
     if proj_path.exists():
         pr = pd.read_pickle(proj_path)
@@ -463,14 +537,11 @@ def main():
           "player who has risen\n  sells for less than he is listed at "
           "(about £1.0m across a full squad)")
     print(f"squad resolved: {len(squad)}/15")
-    if CHIP:
-        print(f"CHIP: {optimise.CHIP_LABEL[CHIP]}")
-    print(f"objective: {objective_label(CHIP)}"
-          + ("" if CHIP else
-             "  -- NO CHIP assumed. Playing one this week? re-run with "
-             "FPL_CHIP=bboost|3xc|freehit|wildcard"))
-    if CHIP in ("freehit", "wildcard"):
-        print(f"  !! {CHIP.upper()} GIVES UNLIMITED TRANSFERS. Section B below "
+    print(f"CHIP: {optimise.CHIP_LABEL[chip] if chip else 'NONE'}")
+    print(f"  {chip_note}")
+    print(f"objective: {objective_label(chip)}")
+    if chip in ("freehit", "wildcard"):
+        print(f"  !! {chip.upper()} GIVES UNLIMITED TRANSFERS. Section B below "
               f"ranks ONE swap and is the wrong question for this week; it is "
               f"shown only to price single moves. Use the wildcard builder.")
     print()
@@ -478,7 +549,7 @@ def main():
     def best(sq):
         """Value of this squad UNDER THE CHIP IN FORCE, not under no chip."""
         sq = sq.reset_index(drop=True)
-        xi, cap, tot = optimise.chip_value(sq, "xp", CHIP)
+        xi, cap, tot = optimise.chip_value(sq, "xp", chip)
         if xi is None:
             return None, None, -np.inf
         return xi.reset_index(drop=True), cap, tot
@@ -490,10 +561,10 @@ def main():
         return rest.loc[rest.xp.idxmax()] if len(rest) else None
 
     xi, cap, base = best(squad)
-    squad["role"] = np.where(squad.id.isin(xi.id), "XI", bench_role(CHIP))
+    squad["role"] = np.where(squad.id.isin(xi.id), "XI", bench_role(chip))
     squad.loc[squad.id.eq(cap.id), "role"] = "CAPTAIN"
     print("=" * 66)
-    print(f"A. NO TRANSFER — best XI and armband  [{objective_label(CHIP)}]")
+    print(f"A. NO TRANSFER — best XI and armband  [{objective_label(chip)}]")
     print("=" * 66)
     print(squad.sort_values(["role", "xp"], ascending=[True, False])
           [["name", "position", "team", "cost", "xp", "owned", "role"]]
@@ -502,10 +573,10 @@ def main():
               "owned": "{:.1f}%".format}))
     vc = vice(xi, cap)
     squad.loc[squad.id.eq(vc.id), "role"] = "VICE"
-    print(f"\n  {objective_label(CHIP)} = {base:.2f} xp   "
+    print(f"\n  {objective_label(chip)} = {base:.2f} xp   "
           f"(captain {cap['name']} {cap.xp:.2f}, vice {vc['name']} {vc.xp:.2f})")
-    bn = squad[squad.role.eq(bench_role(CHIP))]
-    if optimise.scores_all_15(CHIP):
+    bn = squad[squad.role.eq(bench_role(chip))]
+    if optimise.scores_all_15(chip):
         print(f"  boosted: {', '.join(bn.name)}  ({bn.xp.sum():.2f} xp, "
               f"AND IT COUNTS)")
         _xi_only = float(xi.xp.sum()) + float(optimise.pick_captain(xi, "xp").xp)
@@ -517,7 +588,7 @@ def main():
 
     print("\n" + "=" * 66)
     print(f"B. BEST SINGLE TRANSFER (one free, no hit)  "
-          f"[gain in {objective_label(CHIP)}]")
+          f"[gain in {objective_label(chip)}]")
     print("=" * 66)
     rows = []
     held = set(squad.id)
@@ -612,23 +683,23 @@ def main():
     ns = pd.concat([squad[squad.id.ne(o_row.id)],
                     pd.DataFrame([i_row])], ignore_index=True)
     nxi, ncap, ntot = best(ns)
-    ns["role"] = np.where(ns.id.isin(nxi.id), "XI", bench_role(CHIP))
+    ns["role"] = np.where(ns.id.isin(nxi.id), "XI", bench_role(chip))
     ns.loc[ns.id.eq(ncap.id), "role"] = "CAPTAIN"
     print("\n" + "=" * 66)
     print(f"C. SQUAD AFTER THAT TRANSFER  ({ntot:.2f} xp, was {base:.2f})  "
-          f"[{objective_label(CHIP)}]")
+          f"[{objective_label(chip)}]")
     print("=" * 66)
     print(ns.sort_values(["role", "xp"], ascending=[True, False])
           [["name", "position", "team", "cost", "xp", "avail", "role"]]
           .to_string(index=False, formatters={
               "cost": "£{:.1f}m".format, "xp": "{:.2f}".format,
               "avail": "{}%".format}))
-    nb = ns[ns.role.eq(bench_role(CHIP))]
+    nb = ns[ns.role.eq(bench_role(chip))]
     nvc = vice(nxi.reset_index(drop=True), ncap)
     ns.loc[ns.id.eq(nvc.id), "role"] = "VICE"
     print(f"\n  captain {ncap['name']} {ncap.xp:.2f}   "
           f"vice {nvc['name']} {nvc.xp:.2f}")
-    print(f"  {'boosted' if optimise.scores_all_15(CHIP) else 'bench'}: "
+    print(f"  {'boosted' if optimise.scores_all_15(chip) else 'bench'}: "
           f"{', '.join(nb.name)}  ({nb.xp.sum():.2f} xp)")
     print(f"  incoming {top['in']} -> "
           f"{'STARTS' if top['in'] in set(nxi.name) else 'BENCHED'}")
@@ -649,7 +720,7 @@ def main():
     import datetime as _dt
     if pr.empty:
         return
-    if CHIP == "freehit":
+    if chip == "freehit":
         print("\n" + "=" * 66)
         print("D. NO HORIZON UNDER FREE HIT")
         print("=" * 66)
@@ -695,7 +766,7 @@ def main():
     print("\n" + "=" * 66)
     print(f"D. OVER THE HORIZON GW{gws[0]}-{gws[-1]} (availability applied every week)")
     print("=" * 66)
-    if CHIP in optimise.CHIPS_THAT_RESCORE:
+    if chip in optimise.CHIPS_THAT_RESCORE:
         rest = ("no other week is in range" if len(gws) < 2 else
                 f"GW{gws[1]}-{gws[-1]} are scored on XI + captain")
         print(f"  the chip is applied to GW{target} ONLY; {rest}, "
@@ -717,7 +788,7 @@ def main():
     sq_h = squad.merge(wide, on="player_code", how="left").fillna(
         {g: 0.0 for g in gws})
 
-    H2, _hz_base = rank_horizon(T, sq_h, avail, wide, gws, CHIP, target)
+    H2, _hz_base = rank_horizon(T, sq_h, avail, wide, gws, chip, target)
     if H2.empty:
         return
     shown = H2.head(SHOW_HZ)
@@ -727,7 +798,7 @@ def main():
         print(f"  ... {len(H2) - len(shown):,} further candidates ranked and "
               f"not shown (all {len(H2):,} were scored over the horizon)")
     best_hz, best_gw = H2.iloc[0], H2.sort_values("gw_gain", ascending=False).iloc[0]
-    print(f"\n  `gw_gain` is {objective_label(CHIP)} for GW{target}; "
+    print(f"\n  `gw_gain` is {objective_label(chip)} for GW{target}; "
           f"`hz_gain` sums the weekly objective over GW{gws[0]}-{gws[-1]}")
     print(f"  best over GW{gws[0]}-{gws[-1]}: {best_hz['out']} -> {best_hz['in']}"
           f"  ({best_hz['hz_gain']:+.2f} horizon, {best_hz['gw_gain']:+.2f} this week)")

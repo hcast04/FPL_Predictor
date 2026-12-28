@@ -52,6 +52,26 @@ def proj_archive(decide_gw: int):
     return PROJ_ARCHIVE / f"fpl2_live_proj_gw{int(decide_gw)}.pkl"
 
 
+# Per-gameweek archive of CHIP DECISIONS (O91).
+#
+# `run_live_chip.py` computed `decision` and printed it. It was never written
+# anywhere, so the only thing carrying "policy says: bboost" to `plan_gw.py`
+# -- which must know it, because a chip changes what scores (O89) -- was a
+# human reading two terminal outputs. O85 recorded that as the root of its
+# first site and it outlived three fixes.
+#
+# Keyed by THE WEEK IT DECIDED, for the same reason as `proj_archive`: a chip
+# decision for GW17 is not a chip decision for GW18, and a consumer that
+# cannot tell the difference will act on a stale one silently.
+CHIP_ARCHIVE = CACHE / "chip_archive"
+
+
+def chip_archive(decide_gw: int):
+    """The chip decision made for `decide_gw`, keyed by the week it decided."""
+    CHIP_ARCHIVE.mkdir(parents=True, exist_ok=True)
+    return CHIP_ARCHIVE / f"fpl2_live_chip_gw{int(decide_gw)}.json"
+
+
 # Scratch for intermediate experiment artefacts (O68).
 #
 # The 15 bakeoff-family scripts defaulted this to `/tmp/bakeoff`, which /tmp

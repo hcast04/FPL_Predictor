@@ -9064,10 +9064,12 @@ is used to make, and which does not say so where it is read.
 ### Not fixed
 
 Recorded only. Three fixes are implied and none is applied.
-*(All three applied since: 1 remains open, 2 in O89, 3 in O90.)*
+*(All three applied since: 1 in O91, 2 in O89, 3 in O90. O85 is CLOSED.)*
 
 1. `run_live_chip.py` should `C.stamp` its decision so `plan_gw.py` can read
-   it (the O74 pattern, which exists and works).
+   it (the O74 pattern, which exists and works). *(Done in O91, via
+   `C.chip_archive(decide_gw)` rather than a single slot, so a stale decision
+   can be detected.)*
 2. `plan_gw.py` should print the objective it used, and switch to the all-15
    objective when the stamped decision is `bboost`.
 3. The transfer table should carry `bank after` and, given a named target for
@@ -10063,6 +10065,120 @@ to next is DISCLOSED now, not optimised. Nothing here touches the model.
 
 ---
 
+## O91 — the chip decision is an artefact now, not a line of terminal output
+
+O85's fourth and last site. With O87, O89 and O90 this closes the entry.
+
+### The defect
+
+`run_live_chip.py` computed `decision` at one line and `print`ed it four lines
+later. **That was all.** `fpl2_live_chip_out.pkl` carries the forecast frame,
+not the chip call, so nothing joined this script's answer to `plan_gw.py` --
+which has to know it, because a chip changes what scores (O89).
+
+The join was **a human reading two terminal outputs**. O85 recorded that as
+the root of its first site and was right: at the GW16 deadline `policy says:
+bboost` was on screen while the planner ranked transfers on XI + captain, and
+I passed the wrong ranking through twice before the user caught it.
+
+O89 could only work around this. It had to read the chip from `FPL_CHIP`,
+and its own entry said so: *"an environment variable is not an artefact, and
+this is the weak part of the fix."*
+
+### The fix
+
+`C.chip_archive(decide_gw)` -- `data/cache/chip_archive/fpl2_live_chip_gw18.json`
+-- **keyed by the week it decided**, for the same reason as `proj_archive`
+(O76): a chip call for GW17 is not a chip call for GW18, and a consumer that
+cannot tell the difference acts on a stale one silently.
+
+The producer writes the decision and stamps it, with **nothing duplicated
+between the two files**: who and when live in the sidecar (`C.stamp`), what
+was decided lives in the JSON. A consumer reads both.
+
+The planner resolves in this order, and prints the sentence that explains it:
+
+| | |
+|---|---|
+| `FPL_CHIP=<chip>` | you are playing this, whatever the policy said |
+| `FPL_CHIP=none` | you are playing NOTHING, whatever the policy said |
+| the stamp for THIS week | the policy's answer, adopted and attributed |
+| nothing | no chip, said out loud |
+
+**"Unset" and "none" are different intentions and do not collapse.** Unset
+defers to the stamp; `none` overrules it and says what it overruled. When you
+and the policy disagree, your choice wins and the output says the policy
+disagreed.
+
+### Every refusal names itself
+
+A stale file, a corrupt file, a decision naming something that is not a chip,
+and a policy that genuinely said PLAY NOTHING all produce "no chip" -- and
+they are four different facts. **Treating the first as the last is exactly
+how a chip week gets priced as a chipless one**, which is the defect O85
+found, reintroduced through the back door of a quiet failure path. So each
+has its own sentence and three of them carry `IGNORED`.
+
+An UNSTAMPED file is still read -- the decision in it is usable -- but the
+note says the producer is unknown rather than naming one that was never
+recorded. Presence is not provenance (O73/R95).
+
+### What this does NOT establish
+
+**The policy is not improved and is not validated here.** `chips.rolling_policy`
+was measured at +119.8 pts/season over 8 holdout seasons (S50) and nothing in
+this entry re-tests it. This makes its answer REACH the tool that needs it; it
+says nothing about whether the answer is right. The GW16 bench boost returned
+11 points from four boosted slots (S77).
+
+**Adoption is a real decision and it is defended by disclosure, not by
+proof.** The planner now acts on a file it did not previously read. The mirror
+of O85's defect would be pricing a chip the user has no intention of playing,
+so `FPL_CHIP=none` exists, the adopted chip is printed above every table with
+its provenance, and a stamp for another week is never used.
+
+### Controls
+
+22 tests (`fpl2/tests/test_chip_handoff.py`), suite 503 -> **525**. Eleven
+negative controls, each reverting the FIX (R81), each diffed before reporting
+(R112), md5-verified after:
+
+| control | result |
+|---|---|
+| the week key is not checked (a stale chip call is used) | 2 failed |
+| a missing week key defaults to the week asked for | 1 failed |
+| a corrupt file silently treated as no chip | 1 failed |
+| "play nothing" and "no file" collapse into one message | 1 failed |
+| a decision naming a non-chip is passed through | 1 failed |
+| the environment no longer overrides the stamp | 1 failed |
+| disagreement between you and the policy not flagged | 1 failed |
+| `FPL_CHIP=none` falls through to the stamp | 2 failed |
+| "none" rejected by the validator | 1 failed |
+| an unstamped file claims a producer it never recorded | 1 failed |
+| a missing file reported as a decision to play nothing | 2 failed |
+
+**THE PRODUCER SIDE IS NOT UNIT-TESTED**, and this is a real gap rather than
+an oversight: the write sits inside `run_live_chip.py`'s `main()`, after a
+panel rebuild, a model fit and several API calls, and nothing short of the
+whole pipeline reaches it. It was verified by RUNNING it end to end and
+reading the artefact it produced, then re-running the planner against that
+artefact. That is weaker than the consumer's eleven controls and is recorded
+as such.
+
+### Status
+
+**O85 is closed.** All four sites: the reviewer (O87), the planner's chip
+objective (O89), cash and the club cap (O90), and the handoff (this). The
+planner is no longer chip-blind, cash-blind, one week long in its candidate
+set, or dependent on a human to carry the chip decision.
+
+What O85's root sentence still describes correctly: **the planner optimises
+ONE TRANSFER.** The budget and club constraints linking this week to next are
+disclosed, not optimised, and a two-move plan remains the user's judgement.
+Nothing in any of the four entries touches the model.
+
+---
+
 # Appendix — script index
 
 | Script | Answers |
@@ -10133,3 +10249,4 @@ to next is DISCLOSED now, not optimised. Nothing here touches the model.
 | `fpl2/tests/test_horizon_candidates.py` | Does section D score EVERY legal transfer over the horizon, and stop where the forecast stops? (O88, R113, R116) |
 | `fpl2/tests/test_chip_objective.py` | Does the planner price the week under the chip that will be played? (O89, R111) |
 | `fpl2/tests/test_cash.py` | Does the planner say what the bank holds after the move, and what that forecloses? (O90, R111, R112) |
+| `fpl2/tests/test_chip_handoff.py` | Does the chip policy's decision reach the planner as an artefact, keyed by its week? (O91, O76, R95) |

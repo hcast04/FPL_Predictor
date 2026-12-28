@@ -250,11 +250,29 @@ def main():
     print(f"  secretary rule warmed on GW{min(finished)}-{decide_gw-1}", flush=True)
     decision = policy(decide_gw, squad, week, avail)
 
+    # PERSIST THE DECISION (O91). It used to be computed here and printed four
+    # lines below, and that was all: `fpl2_live_chip_out.pkl` carries the
+    # FORECAST FRAME, not the chip call. So nothing joined this script's answer
+    # to `plan_gw.py`, which needs it -- a chip changes what scores (O89) -- and
+    # the join was a human reading two terminals. O85 called that the root of
+    # its first site; it is the last of the four still open.
+    #
+    # The file is the artefact and the sidecar is its provenance, deliberately
+    # with no facts duplicated between them (O74): who and when live in the
+    # stamp, what was decided lives in the JSON, and a consumer reads both.
+    rec = {"decide_gw": decide_gw, "decision": decision, "available": avail,
+           "played": sorted(played), "information_through": int(max(finished))}
+    dec_path = C.chip_archive(decide_gw)
+    dec_path.write_text(json.dumps(rec, indent=2) + "\n")
+    C.stamp(dec_path, "run_live_chip.py")
+
     print("\n" + "=" * 70)
     print(f"CHIP POLICY (S50: +119.8 pts/season, 7/8 seasons) -- deciding GW{decide_gw}")
     print("=" * 70)
     print(f"  chips available : {avail}")
     print(f"  policy says     : {decision if decision else 'PLAY NOTHING'}")
+    print(f"  stamped to      : {dec_path.name}  "
+          f"(plan_gw.py reads this; FPL_CHIP overrides it)")
     xi = optimise.best_xi(held, "xp")
     if xi is not None:
         bench = held[~held[C.PLAYER_KEY].isin(xi[C.PLAYER_KEY])]
