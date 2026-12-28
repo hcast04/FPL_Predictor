@@ -97,6 +97,98 @@ def information_label(proj_path) -> str:
     return f"from GW{int(cut)} information"
 
 
+# WHY SECTION D RANGES OVER EVERY CANDIDATE (S77).
+#
+# Section B used to cut its table to the top 10 by ONE-WEEK gain and section
+# D then re-ranked only those ten over four gameweeks. So the horizon could
+# never surface a transfer the one-week objective had not already liked --
+# the question "what is best over four weeks?" was asked only of the answers
+# to "what is best this week?". On 2026-12-24, planning GW17, the shipped run
+# recommended N.Williams -> Kayode (+1.43 this week) while Mendy (+3.67 over
+# the horizon), Ajayi (+3.49) and Barry -> Calvert-Lewin (+3.31) were
+# invisible, because none of the three cleared the one-week top ten.
+#
+# This is the fourth face of O85's "one week, statelessly", and the one that
+# undercuts O84: O84 benched a horizon objective the shipped tool could not
+# actually reach. Ranking all of them costs about 55 seconds against the
+# 0.3 seconds the one-week pass takes, on a tool that is run once a week
+# behind a 250-second projection rebuild.
+#
+# The cut that remains is a DISPLAY cut, and both tables say what they hid.
+SHOW_B, SHOW_HZ = 10, 20
+
+
+def horizon_gameweeks(fixture_gws, projected_gws) -> list:
+    """
+    The weeks a horizon can actually be computed for: fixtures AND forecast.
+
+    `gws` used to come from the fixture list alone (`target` .. `target+3`),
+    on the assumption that the projection on disk covers the same window. It
+    does not have to. `run_live_project.py` writes four weeks starting at the
+    week it DECIDES, so a projection built for GW17 covers GW17-20 while the
+    GW18 planner asks for GW18-21, and `frame[21]` raised
+
+        KeyError: np.int64(21)
+
+    killing section D outright on 2026-12-28. The crash is invisible whenever
+    the projection is fresh, which is R113 exactly: a statistic that is only
+    wrong under a condition the data has not yet met is untested, not correct.
+
+    Intersecting is the honest answer -- a horizon cannot run past the end of
+    the forecast -- and the caller reports which weeks it lost.
+    """
+    return sorted(set(fixture_gws) & set(projected_gws))
+
+
+def horizon_value(frame, gws) -> float:
+    """XI + captain under each week's own column, summed over `gws`."""
+    tot = 0.0
+    for g in gws:
+        f = frame.assign(xp=frame[g])
+        x = optimise.best_xi(f, "xp")
+        if x is None:
+            return -np.inf
+        tot += float(x.xp.sum()) + float(x.xp.max())
+    return tot
+
+
+def rank_horizon(T, sq_h, avail, wide, gws):
+    """
+    Re-rank EVERY candidate in `T` over the horizon. Returns (H2, hz_base).
+
+    `T` is the FULL candidate table, not a top-N. The returned frame carries
+    `gw_rank`, the candidate's position in the one-week ranking, so a row
+    that the old top-10 gate would have hidden says so in its own output.
+
+    The gain is the SAME objective as section B -- XI + captain, summed over
+    the horizon -- or the two columns are different quantities printed side
+    by side. A player-level delta overstates a BENCHED player's worth badly:
+    selling Thiago reads +15.04 as a raw point difference and +3.83 as a
+    change in what the eleven actually score, because he was never in the
+    eleven to begin with.
+    """
+    hz_base = horizon_value(sq_h, gws)
+    rows = []
+    # `itertuples` renames the column "in" -- it is a Python keyword.
+    for rank, (_, r) in enumerate(T.iterrows(), start=1):
+        o = sq_h[sq_h.name.eq(r["out"])]
+        i = avail[avail.name.eq(r["in"]) & avail.team.eq(r["in_team"])]
+        if o.empty or i.empty:
+            continue
+        inc = i.iloc[0:1].merge(wide, on="player_code", how="left").fillna(
+            {g: 0.0 for g in gws})
+        ns = pd.concat([sq_h[sq_h.id.ne(o.iloc[0].id)], inc], ignore_index=True)
+        v = horizon_value(ns, gws)
+        if not np.isfinite(v):
+            continue
+        rows.append({"out": r["out"], "in": r["in"], "gw_rank": rank,
+                     "gw_gain": r["gain"], "hz_gain": v - hz_base})
+    if not rows:
+        return pd.DataFrame(), hz_base
+    return (pd.DataFrame(rows).sort_values("hz_gain", ascending=False),
+            hz_base)
+
+
 def main():
     out = pd.read_pickle(C.cache("fpl2_live_chip_out.pkl"))
     boot = get(f"{API}/bootstrap-static/")
@@ -253,15 +345,18 @@ def main():
     T = pd.DataFrame(rows)
     if T.empty:
         print("  no legal transfer found"); return
-    T = T.sort_values("gain", ascending=False).head(10)
+    T = T.sort_values("gain", ascending=False).reset_index(drop=True)
+    T_SHOW = T.head(SHOW_B)
     cols = ["out", "out_xp", "in", "in_team", "in_xp", "spend", "gain", "new_cap"]
     if CLUB_PENALTY:
         cols = ["out", "in", "in_team", "spend", "raw_gain", "club_cost",
                 "gain", "new_cap"]
-    print(T[cols].to_string(index=False, formatters={
+    print(T_SHOW[cols].to_string(index=False, formatters={
         "out_xp": "{:.2f}".format, "in_xp": "{:.2f}".format,
         "spend": "£{:+.1f}m".format, "gain": "{:+.2f}".format,
         "raw_gain": "{:+.2f}".format, "club_cost": "{:+.2f}".format}))
+    print(f"  showing the top {len(T_SHOW)} of {len(T):,} legal transfers by "
+          f"THIS WEEK's gain; section D re-ranks all {len(T):,} over the horizon")
     print(f"  squad clubs: {cc.describe(squad.team, CLUB_CAP)}"
           + (f"   | penalty £{CLUB_PENALTY:.2f} xp per player beyond {CLUB_CAP}"
              if CLUB_PENALTY else "   | CLUB_PENALTY=0 (off)"))
@@ -325,8 +420,15 @@ def main():
         for tid in (f["team_h"], f["team_a"]):
             fxr.append({"gameweek": int(f["event"]), "team": tm[tid], "kickoff": ko})
     FX = pd.DataFrame(fxr)
-    gws = sorted(FX["gameweek"].unique())
     allp = (pr if pr.gameweek.nunique() > 1 else pd.read_pickle(proj_path))
+    want = sorted(FX["gameweek"].unique())
+    gws = horizon_gameweeks(want, allp.gameweek.unique())
+    if not gws:
+        print(f"\n  NO HORIZON. Fixtures run GW{want[0]}-{want[-1]}; the "
+              f"projection on disk covers "
+              f"GW{int(allp.gameweek.min())}-{int(allp.gameweek.max())}. "
+              f"Re-run run_live_project.py. (S77)")
+        return
     allp = allp[allp.gameweek.isin(gws)]
     base_xp = (allp.groupby(["player_code", "gameweek"], as_index=False)
                .agg(xp=("xp", "mean")))
@@ -344,6 +446,11 @@ def main():
     print("\n" + "=" * 66)
     print(f"D. OVER THE HORIZON GW{gws[0]}-{gws[-1]} (availability applied every week)")
     print("=" * 66)
+    if len(gws) < len(want):
+        short = [g for g in want if g not in gws]
+        print(f"  SHORT HORIZON: fixtures run to GW{want[-1]} but the forecast "
+              f"stops at GW{gws[-1]}; GW{', GW'.join(str(g) for g in short)} "
+              f"not scored. Re-run run_live_project.py for the full window.")
     lost = look[(look.raw - look.hz_xp > 1.0) & look.id.isin(squad.id)]
     if len(lost):
         print("  YOUR players who lose points to unavailability beyond this week:")
@@ -351,54 +458,32 @@ def main():
             print(f"   {r['name']:<16}{r['team']:<5} raw {r['raw']:5.2f} -> "
                   f"{r['hz_xp']:5.2f}   {(r['news'] or '')[:40]}")
         print()
-    # The gain must be the SAME objective as section B -- XI + captain, summed
-    # over the horizon -- or the two columns are different quantities printed
-    # side by side. A player-level delta overstates a BENCHED player's worth
-    # badly: selling Thiago reads +15.04 as a raw point difference and +3.83
-    # as a change in what the eleven actually score, because he was never in
-    # the eleven to begin with.
     wide = (hz.pivot_table(index="player_code", columns="gameweek",
                            values="adj").fillna(0.0))
     sq_h = squad.merge(wide, on="player_code", how="left").fillna(
         {g: 0.0 for g in gws})
 
-    def horizon_value(frame):
-        tot = 0.0
-        for g in gws:
-            f = frame.assign(xp=frame[g])
-            x = optimise.best_xi(f, "xp")
-            if x is None:
-                return -np.inf
-            tot += float(x.xp.sum()) + float(x.xp.max())
-        return tot
-
-    hz_base = horizon_value(sq_h)
-    rows2 = []
-    # `itertuples` renames the column "in" -- it is a Python keyword.
-    for _, r in T.iterrows():
-        o = sq_h[sq_h.name.eq(r["out"])]
-        i = avail[avail.name.eq(r["in"]) & avail.team.eq(r["in_team"])]
-        if o.empty or i.empty:
-            continue
-        inc = i.iloc[0:1].merge(wide, on="player_code", how="left").fillna(
-            {g: 0.0 for g in gws})
-        ns = pd.concat([sq_h[sq_h.id.ne(o.iloc[0].id)], inc],
-                       ignore_index=True)
-        v = horizon_value(ns)
-        if not np.isfinite(v):
-            continue
-        rows2.append({"out": r["out"], "in": r["in"],
-                      "gw_gain": r["gain"], "hz_gain": v - hz_base})
-    if not rows2:
+    H2, _hz_base = rank_horizon(T, sq_h, avail, wide, gws)
+    if H2.empty:
         return
-    H2 = pd.DataFrame(rows2).sort_values("hz_gain", ascending=False)
-    print(H2.to_string(index=False, formatters={
+    shown = H2.head(SHOW_HZ)
+    print(shown.to_string(index=False, formatters={
         "gw_gain": "{:+.2f}".format, "hz_gain": "{:+.2f}".format}))
+    if len(H2) > len(shown):
+        print(f"  ... {len(H2) - len(shown):,} further candidates ranked and "
+              f"not shown (all {len(H2):,} were scored over the horizon)")
     best_hz, best_gw = H2.iloc[0], H2.sort_values("gw_gain", ascending=False).iloc[0]
     print(f"\n  both columns are XI + captain; `hz_gain` sums them over "
           f"GW{gws[0]}-{gws[-1]}")
     print(f"  best over GW{gws[0]}-{gws[-1]}: {best_hz['out']} -> {best_hz['in']}"
           f"  ({best_hz['hz_gain']:+.2f} horizon, {best_hz['gw_gain']:+.2f} this week)")
+    # The old top-10 gate is now visible in the output rather than silent: if
+    # the horizon winner ranked below SHOW_B this week, the shipped planner
+    # could not have found it before S77.
+    if best_hz["gw_rank"] > SHOW_B:
+        print(f"  ^ it ranked #{int(best_hz['gw_rank'])} of {len(H2):,} on THIS "
+              f"WEEK's gain -- outside the top {SHOW_B}, so the pre-S77 "
+              f"planner could not have surfaced it")
     if best_hz["in"] != best_gw["in"] or best_hz["out"] != best_gw["out"]:
         print(f"  the ONE-WEEK answer was {best_gw['out']} -> {best_gw['in']}"
               f"  ({best_gw['hz_gain']:+.2f} horizon) -- they DISAGREE")

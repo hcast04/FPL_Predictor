@@ -9511,6 +9511,8 @@ Recorded here because they would otherwise be lost (R93), not because they
 have been worked on.
 
 **1. The planner's four-week horizon is gated by a one-week ranking.**
+*(FIXED in O88, 2026-12-28, together with a KeyError that killed section D
+outright. The description below stands as written.)*
 `plan_gw.py` cuts the transfer table with `T.head(10)` sorted by ONE-WEEK
 gain, and section D then scores the horizon only over those ten rows. A
 scratchpad copy widened to 400 surfaced Mendy (+3.67 horizon), Ajayi
@@ -9566,6 +9568,185 @@ cd fpl2 && OMP_NUM_THREADS=4 FPL_ENTRY=<id> ../.venv/bin/python run_gw_review.py
 
 Both refit nothing and both read `C.proj_archive(gw)`. Every figure above
 came from those two runs and from `entry/<id>/history/`.
+
+---
+
+## O88 — the horizon could only re-rank the one-week top ten, and it crashed on a stale forecast
+
+S77 recorded this as an open finding and did not work on it. This is the
+work. A second defect in the same section turned up while benching the first,
+and it was live: section D did not run at all on 2026-12-28.
+
+### 1. The horizon was asked only about the answers to a different question
+
+`plan_gw.py` built its candidate table `T` from every legal (out, in) pair,
+cut it with
+
+```python
+T = T.sort_values("gain", ascending=False).head(10)
+```
+
+and then section D iterated `T` to re-rank those candidates over four
+gameweeks. **One `head(10)` served two masters**: a display cut for section
+B's table, and -- silently -- the candidate set for the horizon. So the
+four-week question was only ever asked of the ten transfers the ONE-WEEK
+objective already liked. A transfer that is mediocre this week and excellent
+over the horizon could not appear in the horizon table, because it was never
+scored.
+
+This is the fourth face of O85's "one week, statelessly", and the one that
+undercuts O84: **O84 benched a horizon objective that the shipped tool could
+not reach.**
+
+**R116: a cut that something downstream iterates is not a display cut.** The
+line reads as formatting and behaves as a filter. Nothing in the output said
+ten of 1,989 candidates had been considered; the table simply ended.
+
+### What it cost, on the live GW18 bench
+
+1,989 legal transfers. Ranked in full:
+
+| | out -> in | this week | horizon GW18-20 | one-week rank |
+|---|---|---:|---:|---:|
+| horizon answer | Mfuni -> Ajayi | +0.99 | **+3.14** | **#13** |
+| one-week answer | N.Williams -> Hall | **+1.33** | +1.40 | #1 |
+
+The horizon winner ranked **thirteenth** this week -- outside the old gate by
+three places. It is not a marginal case either: Thiaw -> Muñoz ranks **#512**
+on one-week gain with a NEGATIVE weekly value (-0.28) and is worth +1.96 over
+the horizon. The old code could not see any of it.
+
+The planner now prints both cuts and what each hides:
+
+```
+  showing the top 10 of 1,989 legal transfers by THIS WEEK's gain;
+  section D re-ranks all 1,989 over the horizon
+  ...
+  ... 1,969 further candidates ranked and not shown (all 1,989 were scored)
+  best over GW18-20: Mfuni -> Ajayi  (+3.14 horizon, +0.99 this week)
+  ^ it ranked #13 of 1,989 on THIS WEEK's gain -- outside the top 10, so the
+    pre-O88 planner could not have surfaced it
+```
+
+The last line is deliberate. The defect was invisible because the output
+never mentioned the cut; the fixed tool reports when its answer is one the
+old one could not have found.
+
+### 2. A KeyError that killed section D outright, found while benching
+
+Running the planner for GW18 against the projection on disk:
+
+```
+File "plan_gw.py", line 370, in horizon_value
+    f = frame.assign(xp=frame[g])
+KeyError: np.int64(21)
+```
+
+`gws` came from the FIXTURE list -- `target` to `target+3`, so GW18-21 --
+on the unstated assumption that the projection covers the same window.
+`run_live_project.py` writes four weeks starting at the week it DECIDES, so a
+projection built for GW17 covers GW17-20. Asked for GW21, `frame[21]` raised
+and section D died.
+
+**R113 again, exactly.** The crash is impossible whenever the projection is
+fresh, which it had been every previous week. "It has never crashed" was a
+statement about the inputs. It took a stale forecast -- a deadline missed,
+nothing rebuilt -- to meet the condition.
+
+`horizon_gameweeks(fixture_gws, projected_gws)` now intersects, and the
+header says what was lost:
+
+```
+  SHORT HORIZON: fixtures run to GW21 but the forecast stops at GW20;
+  GW21 not scored. Re-run run_live_project.py for the full window.
+```
+
+An empty intersection returns early with the same explanation rather than
+raising.
+
+### The fix
+
+Additive, one file. Three functions lifted to module level so they can be
+tested without the network, which is why `main()` being monolithic had kept
+any of this untested:
+
+* `horizon_gameweeks(fixture_gws, projected_gws)` -- the intersection.
+* `horizon_value(frame, gws)` -- was a closure over `gws`; now takes it.
+* `rank_horizon(T, sq_h, avail, wide, gws)` -- scores the FULL table and
+  returns it with a `gw_rank` column, so a row the old gate would have hidden
+  says so in its own output.
+
+`SHOW_B = 10` and `SHOW_HZ = 20` are presentation only and `rank_horizon`
+never sees them.
+
+**Cost.** 0.3 seconds for the one-week pass, 55 seconds to rank all 1,989
+over three weeks. On a tool run once a week behind a 250-second projection
+rebuild, that is not a constraint, and no approximation was needed. Had it
+been, the right answer was a disclosed bound, not a silent one.
+
+### What this does NOT establish
+
+**The horizon column is now CORRECT. It is not AUTHORITATIVE.** O84 bench-
+tested the planner's horizon objective and found no evidence it beats the
+simpler one-week gain; that result is unchanged. Widening the candidate set
+fixes a tool that was answering its own question wrongly -- it says nothing
+about whether the question is worth asking. The two columns still disagree
+(GW18: Ajayi over Hall) and this project has no result telling the user which
+to follow.
+
+**No live decision is validated here.** +3.14 against +1.40 is a forecast
+difference, not a measured gain, on an engine whose own one-week MDE work
+(S53, O80) puts effects of this size well inside the noise.
+
+### Controls
+
+19 tests (`fpl2/tests/test_horizon_candidates.py`), suite 432 -> **451**.
+The fixture is synthetic and says so: the property under test is "a candidate
+ranked below the display cut can still win the horizon", which needs a
+candidate set whose two orderings are known by construction. A guard test
+asserts the late bloomer really does rank outside BOTH cuts, so the
+regression test cannot go vacuous (R85).
+
+Ten negative controls, each reverting the FIX (R81), each diffed against its
+backup before its result was read (R112), each restoration verified by md5:
+
+| control | result |
+|---|---|
+| candidate set cut back to `head(10)` (the original defect) | 9 failed |
+| `horizon_gameweeks` returns the fixture list (the KeyError bug) | 3 failed |
+| `horizon_gameweeks` unions instead of intersecting | 3 failed |
+| `gw_rank` counted from zero | 2 failed |
+| `horizon_value` drops the captain | 2 failed |
+| `horizon_value` scores only the first week | 6 failed |
+| `rank_horizon` sorts ascending | 3 failed |
+| no legal XI returns 0.0 instead of `-inf` | 1 failed |
+| `rank_horizon` filters by the DISPLAY cut | 9 failed |
+| unresolvable candidates are not skipped | 1 failed |
+
+The first reproduces the original symptom in the test's own words:
+`the horizon winner was not even scored -- the candidate set is cut`.
+
+**TWO CONTROLS WERE WEAK ON THE FIRST PASS AND THE TESTS WERE FIXED, NOT THE
+CONTROLS.** "Unresolvable candidates are not skipped" PASSED -- 17/17 -- because
+the test's unresolvable candidate was unresolvable on BOTH sides, so the
+surviving outgoing check masked the removal of the incoming one. And "filters
+by the display cut" failed only a source-inspection test, because `SHOW_HZ`
+was 20 against a 15-candidate fixture, making the filter a behavioural no-op.
+The fixture grew to 25 candidates with the winner at #22 -- outside both cuts
+-- and the unresolvable case was parametrized over all three ways a candidate
+can fail to resolve. Both controls then failed on behaviour.
+
+This is the fourth entry in a row to catch a vacuous control (O83, O84, O86,
+this). R112 is holding, and it keeps finding the same thing: **a control that
+passes is a claim about the TEST, not about the code.**
+
+### Status
+
+Section D now ranks every legal transfer and refuses to run past the end of
+its own forecast. **Two of O85's four sites remain:** `plan_gw.py` still
+optimises `best_xi` under every chip and never prints its objective, and
+`run_live_chip.py` still prints its decision and never persists it. The
+planner is still cash-blind. Nothing here touches the model.
 
 ---
 
@@ -9636,3 +9817,4 @@ came from those two runs and from `entry/<id>/history/`.
 | `fpl2/run_g3.py` | G3 unfrozen: does winsorising the per-90 training targets pass its gate? (O86) |
 | `fpl2/run_g3_null.py` | Is G3's gate movement about the tail, or about perturbing targets at all? (O86, R112) |
 | `fpl2/tests/test_chip_review.py` | Does the reviewer score a week under the chip that was played? (O87, R113, R114) |
+| `fpl2/tests/test_horizon_candidates.py` | Does section D score EVERY legal transfer over the horizon, and stop where the forecast stops? (O88, R113, R116) |
