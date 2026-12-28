@@ -38,6 +38,50 @@ MIN_CHANCE, MIN_GAIN = 75, 0.30
 CLUB_CAP = int(os.environ.get("CLUB_CAP", cc.DEFAULT_CAP))
 CLUB_PENALTY = float(os.environ.get("CLUB_PENALTY", "0.0"))
 
+# THE CHIP, AND WHY THIS FILE HAS TO BE TOLD (O85, R111).
+#
+# Line 3 of this docstring used to say "with no chip" and that was the whole
+# of the disclosure. At the GW16 deadline `run_live_chip.py` said
+# `policy says: bboost` -- where all fifteen score -- and this script went on
+# ranking every transfer on XI + captain, which is a different week. The best
+# move under the chip sat EIGHTH in the printed table. The user caught it.
+#
+# A declared limitation is not a disclosed one. R111: the caveat belongs in
+# the OUTPUT, next to the number it conditions, not in a docstring nobody
+# reads at a deadline. So the objective is now printed above every table, and
+# naming the chip changes the objective rather than only the prose.
+#
+# WHY AN ENVIRONMENT VARIABLE AND NOT THE API. Before the deadline there is
+# nothing to read: `active_chip` appears on the picks endpoint only once the
+# week has started. `run_live_chip.py` computes a recommendation and prints
+# it without ever persisting it (O85, still unfixed), so there is no artefact
+# to join to either. Until there is one, the human carries the chip between
+# the two scripts -- and this way the tool at least says which week it priced.
+CHIP = (os.environ.get("FPL_CHIP") or "").strip().lower() or None
+
+
+def check_chip(chip):
+    """A misspelt chip must stop the run, not quietly price a chipless week."""
+    if chip is not None and chip not in optimise.CHIP_LABEL:
+        raise SystemExit(
+            f"FPL_CHIP={chip!r} is not a chip. Use one of "
+            f"{', '.join(sorted(optimise.CHIP_LABEL))}, or unset it.")
+    return chip
+
+
+def objective_label(chip) -> str:
+    """What the week is scored on, in the words the output uses."""
+    if optimise.scores_all_15(chip):
+        return "all 15 + captain"
+    if optimise.captain_copies(chip) == 2:
+        return "XI + captain counted THREE times"
+    return "XI + captain"
+
+
+def bench_role(chip) -> str:
+    """Under bench boost the bench is not a bench; it is four more starters."""
+    return "BOOST" if optimise.scores_all_15(chip) else "BENCH"
+
 
 def get(u):
     return json.load(urllib.request.urlopen(
@@ -140,19 +184,30 @@ def horizon_gameweeks(fixture_gws, projected_gws) -> list:
     return sorted(set(fixture_gws) & set(projected_gws))
 
 
-def horizon_value(frame, gws) -> float:
-    """XI + captain under each week's own column, summed over `gws`."""
+def horizon_value(frame, gws, chip=None, chip_gw=None) -> float:
+    """
+    The scoring objective under each week's own column, summed over `gws`.
+
+    A CHIP IS ONE WEEK LONG, so it is applied to `chip_gw` and to no other
+    week. Summing a horizon with bench boost switched on for all four would
+    price three weeks that will never be played that way -- the opposite
+    error to the one O85 found, and just as wrong.
+
+    With `chip` unset this is XI + captain every week, which is what it
+    always was.
+    """
     tot = 0.0
     for g in gws:
         f = frame.assign(xp=frame[g])
-        x = optimise.best_xi(f, "xp")
+        c = chip if (chip_gw is not None and g == chip_gw) else None
+        x, _cap, v = optimise.chip_value(f, "xp", c)
         if x is None:
             return -np.inf
-        tot += float(x.xp.sum()) + float(x.xp.max())
+        tot += v
     return tot
 
 
-def rank_horizon(T, sq_h, avail, wide, gws):
+def rank_horizon(T, sq_h, avail, wide, gws, chip=None, chip_gw=None):
     """
     Re-rank EVERY candidate in `T` over the horizon. Returns (H2, hz_base).
 
@@ -167,7 +222,7 @@ def rank_horizon(T, sq_h, avail, wide, gws):
     change in what the eleven actually score, because he was never in the
     eleven to begin with.
     """
-    hz_base = horizon_value(sq_h, gws)
+    hz_base = horizon_value(sq_h, gws, chip, chip_gw)
     rows = []
     # `itertuples` renames the column "in" -- it is a Python keyword.
     for rank, (_, r) in enumerate(T.iterrows(), start=1):
@@ -178,7 +233,7 @@ def rank_horizon(T, sq_h, avail, wide, gws):
         inc = i.iloc[0:1].merge(wide, on="player_code", how="left").fillna(
             {g: 0.0 for g in gws})
         ns = pd.concat([sq_h[sq_h.id.ne(o.iloc[0].id)], inc], ignore_index=True)
-        v = horizon_value(ns, gws)
+        v = horizon_value(ns, gws, chip, chip_gw)
         if not np.isfinite(v):
             continue
         rows.append({"out": r["out"], "in": r["in"], "gw_rank": rank,
@@ -190,6 +245,7 @@ def rank_horizon(T, sq_h, avail, wide, gws):
 
 
 def main():
+    check_chip(CHIP)
     out = pd.read_pickle(C.cache("fpl2_live_chip_out.pkl"))
     boot = get(f"{API}/bootstrap-static/")
     nxt = next(e for e in boot["events"] if e.get("is_next"))
@@ -284,16 +340,26 @@ def main():
                   f" -> {r['xp']:.2f}   {(r['news'] or '')[:44]}")
         print()
     print(f"GW{nxt['id']} deadline {nxt['deadline_time']} | bank £{bank:.1f}m")
-    print(f"squad resolved: {len(squad)}/15\n")
+    print(f"squad resolved: {len(squad)}/15")
+    if CHIP:
+        print(f"CHIP: {optimise.CHIP_LABEL[CHIP]}")
+    print(f"objective: {objective_label(CHIP)}"
+          + ("" if CHIP else
+             "  -- NO CHIP assumed. Playing one this week? re-run with "
+             "FPL_CHIP=bboost|3xc|freehit|wildcard"))
+    if CHIP in ("freehit", "wildcard"):
+        print(f"  !! {CHIP.upper()} GIVES UNLIMITED TRANSFERS. Section B below "
+              f"ranks ONE swap and is the wrong question for this week; it is "
+              f"shown only to price single moves. Use the wildcard builder.")
+    print()
 
     def best(sq):
+        """Value of this squad UNDER THE CHIP IN FORCE, not under no chip."""
         sq = sq.reset_index(drop=True)
-        xi = optimise.best_xi(sq, "xp")
+        xi, cap, tot = optimise.chip_value(sq, "xp", CHIP)
         if xi is None:
             return None, None, -np.inf
-        xi = xi.reset_index(drop=True)
-        cap = optimise.pick_captain(xi, "xp")
-        return xi, cap, float(xi.xp.sum()) + float(cap.xp)
+        return xi.reset_index(drop=True), cap, tot
 
     def vice(xi, cap):
         """Second-highest xp in the XI. The armband moves here if the captain
@@ -302,9 +368,10 @@ def main():
         return rest.loc[rest.xp.idxmax()] if len(rest) else None
 
     xi, cap, base = best(squad)
-    squad["role"] = np.where(squad.id.isin(xi.id), "XI", "BENCH")
+    squad["role"] = np.where(squad.id.isin(xi.id), "XI", bench_role(CHIP))
     squad.loc[squad.id.eq(cap.id), "role"] = "CAPTAIN"
-    print("=" * 66); print("A. NO TRANSFER — best XI and armband from what you own")
+    print("=" * 66)
+    print(f"A. NO TRANSFER — best XI and armband  [{objective_label(CHIP)}]")
     print("=" * 66)
     print(squad.sort_values(["role", "xp"], ascending=[True, False])
           [["name", "position", "team", "cost", "xp", "owned", "role"]]
@@ -313,12 +380,22 @@ def main():
               "owned": "{:.1f}%".format}))
     vc = vice(xi, cap)
     squad.loc[squad.id.eq(vc.id), "role"] = "VICE"
-    print(f"\n  XI + captain = {base:.2f} xp   (captain {cap['name']} {cap.xp:.2f},"
-          f" vice {vc['name']} {vc.xp:.2f})")
-    bn = squad[squad.role.eq("BENCH")]
-    print(f"  bench: {', '.join(bn.name)}  ({bn.xp.sum():.2f} xp)")
+    print(f"\n  {objective_label(CHIP)} = {base:.2f} xp   "
+          f"(captain {cap['name']} {cap.xp:.2f}, vice {vc['name']} {vc.xp:.2f})")
+    bn = squad[squad.role.eq(bench_role(CHIP))]
+    if optimise.scores_all_15(CHIP):
+        print(f"  boosted: {', '.join(bn.name)}  ({bn.xp.sum():.2f} xp, "
+              f"AND IT COUNTS)")
+        _xi_only = float(xi.xp.sum()) + float(optimise.pick_captain(xi, "xp").xp)
+        print(f"  without the chip this squad would be worth {_xi_only:.2f} "
+              f"-- the bench is the difference")
+    else:
+        print(f"  bench: {', '.join(bn.name)}  ({bn.xp.sum():.2f} xp, does NOT "
+              f"score)")
 
-    print("\n" + "=" * 66); print("B. BEST SINGLE TRANSFER (one free, no hit)")
+    print("\n" + "=" * 66)
+    print(f"B. BEST SINGLE TRANSFER (one free, no hit)  "
+          f"[gain in {objective_label(CHIP)}]")
     print("=" * 66)
     rows = []
     held = set(squad.id)
@@ -373,22 +450,24 @@ def main():
     ns = pd.concat([squad[squad.id.ne(o_row.id)],
                     pd.DataFrame([i_row])], ignore_index=True)
     nxi, ncap, ntot = best(ns)
-    ns["role"] = np.where(ns.id.isin(nxi.id), "XI", "BENCH")
+    ns["role"] = np.where(ns.id.isin(nxi.id), "XI", bench_role(CHIP))
     ns.loc[ns.id.eq(ncap.id), "role"] = "CAPTAIN"
     print("\n" + "=" * 66)
-    print(f"C. XI AFTER THAT TRANSFER  ({ntot:.2f} xp, was {base:.2f})")
+    print(f"C. SQUAD AFTER THAT TRANSFER  ({ntot:.2f} xp, was {base:.2f})  "
+          f"[{objective_label(CHIP)}]")
     print("=" * 66)
     print(ns.sort_values(["role", "xp"], ascending=[True, False])
           [["name", "position", "team", "cost", "xp", "avail", "role"]]
           .to_string(index=False, formatters={
               "cost": "£{:.1f}m".format, "xp": "{:.2f}".format,
               "avail": "{}%".format}))
-    nb = ns[ns.role.eq("BENCH")]
+    nb = ns[ns.role.eq(bench_role(CHIP))]
     nvc = vice(nxi.reset_index(drop=True), ncap)
     ns.loc[ns.id.eq(nvc.id), "role"] = "VICE"
     print(f"\n  captain {ncap['name']} {ncap.xp:.2f}   "
           f"vice {nvc['name']} {nvc.xp:.2f}")
-    print(f"  bench: {', '.join(nb.name)}  ({nb.xp.sum():.2f} xp)")
+    print(f"  {'boosted' if optimise.scores_all_15(CHIP) else 'bench'}: "
+          f"{', '.join(nb.name)}  ({nb.xp.sum():.2f} xp)")
     print(f"  incoming {top['in']} -> "
           f"{'STARTS' if top['in'] in set(nxi.name) else 'BENCHED'}")
 
@@ -407,6 +486,14 @@ def main():
     # and `UNKNOWN_WEEKS` is a judgement rather than a measurement.
     import datetime as _dt
     if pr.empty:
+        return
+    if CHIP == "freehit":
+        print("\n" + "=" * 66)
+        print("D. NO HORIZON UNDER FREE HIT")
+        print("=" * 66)
+        print(f"  The squad reverts after GW{target}, so summing GW{target}-"
+              f"{target + 3} would price players you will not own. A free hit "
+              f"is a one-week decision by construction.")
         return
     today = _dt.datetime.now(_dt.timezone.utc).date()
     fut = [f for f in get(f"{API}/fixtures/")
@@ -446,6 +533,11 @@ def main():
     print("\n" + "=" * 66)
     print(f"D. OVER THE HORIZON GW{gws[0]}-{gws[-1]} (availability applied every week)")
     print("=" * 66)
+    if CHIP in optimise.CHIPS_THAT_RESCORE:
+        rest = ("no other week is in range" if len(gws) < 2 else
+                f"GW{gws[1]}-{gws[-1]} are scored on XI + captain")
+        print(f"  the chip is applied to GW{target} ONLY; {rest}, "
+              f"because a chip lasts one week")
     if len(gws) < len(want):
         short = [g for g in want if g not in gws]
         print(f"  SHORT HORIZON: fixtures run to GW{want[-1]} but the forecast "
@@ -463,7 +555,7 @@ def main():
     sq_h = squad.merge(wide, on="player_code", how="left").fillna(
         {g: 0.0 for g in gws})
 
-    H2, _hz_base = rank_horizon(T, sq_h, avail, wide, gws)
+    H2, _hz_base = rank_horizon(T, sq_h, avail, wide, gws, CHIP, target)
     if H2.empty:
         return
     shown = H2.head(SHOW_HZ)
@@ -473,8 +565,8 @@ def main():
         print(f"  ... {len(H2) - len(shown):,} further candidates ranked and "
               f"not shown (all {len(H2):,} were scored over the horizon)")
     best_hz, best_gw = H2.iloc[0], H2.sort_values("gw_gain", ascending=False).iloc[0]
-    print(f"\n  both columns are XI + captain; `hz_gain` sums them over "
-          f"GW{gws[0]}-{gws[-1]}")
+    print(f"\n  `gw_gain` is {objective_label(CHIP)} for GW{target}; "
+          f"`hz_gain` sums the weekly objective over GW{gws[0]}-{gws[-1]}")
     print(f"  best over GW{gws[0]}-{gws[-1]}: {best_hz['out']} -> {best_hz['in']}"
           f"  ({best_hz['hz_gain']:+.2f} horizon, {best_hz['gw_gain']:+.2f} this week)")
     # The old top-10 gate is now visible in the output rather than silent: if

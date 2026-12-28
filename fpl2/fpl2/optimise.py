@@ -70,6 +70,83 @@ def xi_value(rows: pd.DataFrame, score: str, actual: str | None = None,
     return float(xi[col].sum()) + float(cap[col])
 
 
+# ---- CHIPS: what actually scores ----------------------------------------
+#
+# A chip changes WHAT SCORES, so anything that puts a number on a squad has to
+# be told which chip is live or it is valuing a different week. O85 found
+# `plan_gw.py` ranking every transfer on XI + captain while `run_live_chip.py`
+# said `policy says: bboost`, where all fifteen score: the objective the
+# planner optimised was not the objective the week would be scored on, and the
+# best move under the chip sat EIGHTH in its printed table.
+#
+# These predicates live here rather than in the scripts that need them because
+# a second copy of "which chip pays the bench" is a second thing to get wrong.
+# `run_gw_review.py` grew its own in O87; it now imports these.
+#
+# `simulate.py` IS DELIBERATELY NOT CHANGED. It scores chips inline and every
+# recorded backtest depends on its arithmetic. The one place it and
+# `chip_value` disagree is documented below.
+CHIP_LABEL = {
+    "bboost": "BENCH BOOST -- all 15 score",
+    "3xc": "TRIPLE CAPTAIN -- the armband is worth 3x",
+    "freehit": "FREE HIT -- this squad is for one week only",
+    "wildcard": "WILDCARD -- unlimited transfers this week",
+    "manager": "ASSISTANT MANAGER",
+}
+# The two that change the arithmetic. `freehit` and `wildcard` change which
+# SQUADS are reachable, not how a squad scores, so they are absent here on
+# purpose -- a caller that needs to warn about them reads CHIP_LABEL.
+CHIPS_THAT_RESCORE = ("bboost", "3xc")
+
+
+def scores_all_15(chip) -> bool:
+    """Bench boost, and only bench boost, pays the bench."""
+    return chip == "bboost"
+
+
+def captain_copies(chip) -> int:
+    """Extra copies of the captain's score: 2 under triple captain, else 1."""
+    return 2 if chip == "3xc" else 1
+
+
+def chip_value(rows: pd.DataFrame, score: str, chip=None):
+    """
+    (xi, captain, value) for these 15 UNDER `chip`.
+
+    `value` is what the week is scored on: the eleven plus the armband
+    normally, all fifteen plus the armband under bench boost, the eleven plus
+    two more copies of the armband under triple captain. `xi` is still the
+    best legal eleven, because the planner displays it either way -- under
+    bench boost it is a reading aid and not a selection decision.
+
+    THE ARMBAND UNDER BENCH BOOST. FPL lets the captain be any of the fifteen,
+    and when all fifteen score the armband belongs on the squad's best player
+    wherever he is sitting, so this takes the maximum over the SQUAD.
+    `simulate.py` takes it from the best XI instead.
+
+    MEASURED, not assumed: on a legal 2/5/5/3 squad the two never disagree.
+    The XI bounds (DEF 3-5, MID 2-5, FWD 1-3) always admit a formation
+    containing the squad's highest-scoring outfielder, and `best_xi` starts
+    the better goalkeeper, so the global maximum is always in the eleven --
+    0 divergences in 20,000 random squads. The squad form is used because it
+    is what the RULES say, not because it changes an answer here; it would
+    start to matter the moment the bounds or the squad composition changed,
+    and `tests/test_chip_objective.py` pins the equivalence so that change
+    does not pass silently.
+
+    Returns (None, None, -inf) when no legal eleven exists, matching the
+    convention `best_xi` already sets.
+    """
+    xi = best_xi(rows, score)
+    if xi is None:
+        return None, None, -np.inf
+    if scores_all_15(chip):
+        cap = rows.loc[rows[score].astype(float).idxmax()]
+        return xi, cap, float(rows[score].sum()) + float(cap[score])
+    cap = pick_captain(xi, score)
+    return xi, cap, float(xi[score].sum()) + captain_copies(chip) * float(cap[score])
+
+
 def optimise_squad(pool: pd.DataFrame, score: str, budget: float = C.BUDGET,
                    banned: set | None = None,
                    bench_weight: float = 1.0) -> pd.DataFrame | None:

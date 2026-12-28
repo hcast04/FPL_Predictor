@@ -9334,7 +9334,8 @@ only reason this costs a paragraph instead of a day.
 
 ### Status
 
-The reviewer is chip-aware. **Three of O85's four sites remain:** `plan_gw.py`
+The reviewer is chip-aware. *(The planner followed in O89.)* **Three of
+O85's four sites remain:** `plan_gw.py`
 still optimises `best_xi` under every chip, `run_live_chip.py` still prints its
 decision and never persists it, and the planner is still cash-blind and
 one week long. Nothing here touches the model.
@@ -9750,6 +9751,176 @@ planner is still cash-blind. Nothing here touches the model.
 
 ---
 
+## O89 — the planner now prices the week it will actually play
+
+O85's first site, fourteen weeks after it was recorded and three entries
+after it was listed as "not fixed". O87 fixed the same blindness in the
+reviewer; this is the half that decides rather than reports.
+
+### The defect, as O85 left it
+
+`run_live_chip.py` said `policy says: bboost`. `plan_gw.py` ranked every
+transfer on `optimise.best_xi` -- eleven players plus captain -- while under
+bench boost all fifteen score. The objective the planner optimised was not
+the objective the week would be scored on, and the best move under the chip
+sat EIGHTH in its printed table.
+
+**O85 was careful to call this a declared limitation rather than a bug**:
+line 3 of the docstring read *"This gameweek's decision with no chip"*. That
+distinction is what made it survive three entries. It should not have:
+**R111 -- a tool that declares its assumption in a docstring has not
+disclosed it. The caveat belongs in the OUTPUT, next to the number it
+conditions.** A confident ranked table with no objective printed on it is
+read as the answer, at a deadline, by someone who has just been told to play
+a chip by the other half of the same workflow.
+
+### What it is worth, on live GW18 data
+
+Same squad, same forecast, same bank. Only the objective changes:
+
+| objective | value of the squad | best transfer | gain |
+|---|---:|---|---:|
+| XI + captain | 45.90 | N.Williams -> Hall | +1.33 |
+| all 15 + captain (bboost) | **53.88** | **Truffert -> Hall** | **+3.54** |
+| XI + 3x captain (3xc) | 51.47 | N.Williams -> Hall | +1.33 |
+
+**The chip changes the ARGMAX, not only the magnitudes.** Under bench boost
+the player to sell is Truffert, not N.Williams.
+
+And the mechanism is sharper than "the numbers get bigger". Under the
+chipless objective those two reads were **tied at +1.33**:
+
+```
+N.Williams   1.59   Hall  NEW  3.54  £+0.5m  +1.33
+  Truffert   0.00   Hall  NEW  3.54  £-0.2m  +1.33
+```
+
+A benched player's own xp does not enter XI + captain AT ALL, so a dead
+bench slot and a healthy one are worth exactly the same to sell. The planner
+was choosing between them on nothing, and the tie was being broken by row
+order -- O83/R109 territory, reached from a different direction. Bench boost
+makes all fifteen score, the two stop being interchangeable, and Truffert
+(suspended, 0.00 xp) is worth £2.21 of expected points more to move on.
+
+Triple captain moves the total by exactly the armband (+5.57, Haaland) and
+leaves the transfer alone, which is correct: the swap does not touch the
+captain.
+
+### The fix
+
+`optimise.chip_value(rows, score, chip)` returns `(xi, captain, value)` under
+the chip in force. The planner's `best()` calls it; so does the horizon.
+
+**One definition, not three.** O87 gave `run_gw_review.py` its own
+`scores_all_15` / `captain_copies` / `CHIP_LABEL`. Those moved into
+`optimise.py` and the reviewer now imports them under the same names. A
+second copy of "which chip pays the bench" is a second thing to get wrong,
+and the reviewer and the planner disagreeing about it is how a week gets
+planned under one objective and scored under another.
+
+**`simulate.py` IS DELIBERATELY NOT TOUCHED.** It scores chips inline and
+every recorded backtest in this ledger depends on its arithmetic. Changing it
+would silently re-date results going back to S1.
+
+**A chip is one week long.** `horizon_value(frame, gws, chip, chip_gw)`
+applies the chip to `chip_gw` and to no other week. Summing a four-week
+horizon with bench boost switched on throughout would price three weeks that
+will never be played that way -- the opposite error to O85's and just as
+wrong. Under free hit section D is skipped outright with its reason printed:
+the squad reverts, so the horizon prices players the user will not own.
+
+**Free hit and wildcard do not rescore a squad**, they change which squads
+are reachable. `CHIPS_THAT_RESCORE` is `("bboost", "3xc")` and the two
+unlimited-transfer chips get a banner saying section B is ranking one swap
+and is the wrong question for that week.
+
+### How the chip reaches the planner, and why that is still unsatisfying
+
+`FPL_CHIP=bboost|3xc|freehit|wildcard`, validated -- a misspelling stops the
+run rather than quietly pricing a chipless week.
+
+**An environment variable is not an artefact, and this is the weak part of
+the fix.** Before a deadline there is nothing to read: `active_chip` appears
+on the picks endpoint only once the week has started. `run_live_chip.py`
+computes its recommendation and prints it without ever persisting it (O85's
+second unfixed site), so there is no stamped file to join to. The human still
+carries the chip between the two scripts. What has changed is that the tool
+now says which week it priced, so a human carrying it wrongly can see that
+they did.
+
+### The armband under bench boost, measured rather than assumed
+
+FPL lets the captain be any of the fifteen, so `chip_value` takes the maximum
+over the SQUAD. `simulate.py` takes it from the best XI. **These never
+disagree on a legal squad** -- the XI bounds always admit a formation holding
+the best outfielder and `best_xi` starts the better goalkeeper, so the global
+maximum is always in the eleven. 0 divergences in 20,000 random 2/5/5/3
+squads.
+
+The squad form is used because it is what the RULES say, not because it
+changes an answer. A test pins the equivalence so that a future change to the
+bounds or the composition fails loudly instead of quietly costing points in a
+bench-boost week.
+
+### Controls
+
+30 tests (`fpl2/tests/test_chip_objective.py`), suite 451 -> **481**.
+
+**The no-chip path is unchanged.** The live GW18 run before and after the fix
+is identical in every figure -- 45.90, 47.22, the same XI, the same horizon
+table -- differing only in the new objective labels and in
+`selected_by_percent`, which the API moves between runs and this change does
+not touch.
+
+Fourteen negative controls, each reverting the FIX (R81), each diffed against
+its backup before its result was read (R112), md5-verified after each:
+
+| control | result |
+|---|---|
+| `chip_value` ignores the chip (the original blindness) | 5 failed |
+| `scores_all_15` always False | 11 failed |
+| `scores_all_15` always True | 14 failed |
+| `captain_copies` always 1 (3xc does nothing) | 4 failed |
+| `captain_copies` always 2 | 12 failed |
+| bench boost forgets the armband | 2 failed |
+| free hit treated as rescoring the week | 1 failed |
+| the chip applied to EVERY week of the horizon | 3 failed |
+| the chip never applied in the horizon | 1 failed |
+| a misspelt chip accepted silently | 4 failed |
+| `objective_label` never names the chip | 1 failed |
+| the bench stays a bench under bench boost | 1 failed |
+| the reviewer keeps its own private copy | 1 failed |
+| **bboost armband from the XI, not the squad** | **0 failed -- EXPECTED** |
+
+**The last one passes and is reported as passing.** It is the documented
+no-op: the two forms are equivalent on a legal squad, which is the measured
+claim above, so no behavioural test can distinguish them. Reporting it as a
+failing control would be claiming evidence that does not exist; dropping it
+would hide that one line of the fix is unpinnable by behaviour. The
+equivalence test is what guards it.
+
+### What this does NOT establish
+
+**No chip decision is improved by this.** O75 and `chips.py` decide WHICH
+chip to play and WHEN, and nothing here touches them. This makes the planner
+answer correctly once a chip has been chosen; choosing it remains the weaker
+link, and the GW16 bench boost returned 11 points from four boosted slots
+(S77) under a policy with no null attached.
+
+**+3.54 against +1.33 is a forecast difference, not a measured gain.** S53
+and O80 put effects of that size inside the noise.
+
+### Status
+
+**Two of O85's four sites fixed** (reviewer O87, planner here). Remaining:
+`run_live_chip.py` still prints its decision and never persists it, which is
+why this fix needs an environment variable; and the planner is still
+cash-blind -- the transfer table shows `spend` but never the bank left after,
+nor whether a named next-week target survives the move. Nothing here touches
+the model.
+
+---
+
 # Appendix — script index
 
 | Script | Answers |
@@ -9818,3 +9989,4 @@ planner is still cash-blind. Nothing here touches the model.
 | `fpl2/run_g3_null.py` | Is G3's gate movement about the tail, or about perturbing targets at all? (O86, R112) |
 | `fpl2/tests/test_chip_review.py` | Does the reviewer score a week under the chip that was played? (O87, R113, R114) |
 | `fpl2/tests/test_horizon_candidates.py` | Does section D score EVERY legal transfer over the horizon, and stop where the forecast stops? (O88, R113, R116) |
+| `fpl2/tests/test_chip_objective.py` | Does the planner price the week under the chip that will be played? (O89, R111) |

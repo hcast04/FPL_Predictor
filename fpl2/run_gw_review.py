@@ -44,7 +44,7 @@ import numpy as np
 import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from fpl2 import config as C  # noqa: E402
+from fpl2 import config as C, optimise  # noqa: E402
 
 API = "https://fantasy.premierleague.com/api"
 HDR = {"User-Agent": "Mozilla/5.0"}
@@ -64,23 +64,13 @@ HOLDOUT_CALIB = (0.929, 1.002)
 # ceiling of 91 for a bench-boosted week that scored 97 -- A CEILING BELOW
 # THE REALISED SCORE -- because the ceiling ranged over the best XI while all
 # 15 were live. The true chip-aware ceiling was 102.
-CHIP_LABEL = {
-    "bboost": "BENCH BOOST -- all 15 score",
-    "3xc": "TRIPLE CAPTAIN -- the armband is worth 3x",
-    "freehit": "FREE HIT -- this squad was for one week only",
-    "wildcard": "WILDCARD",
-    "manager": "ASSISTANT MANAGER",
-}
-
-
-def scores_all_15(chip) -> bool:
-    """Bench boost, and only bench boost, pays the bench."""
-    return chip == "bboost"
-
-
-def captain_copies(chip) -> int:
-    """Extra copies of the captain's score: 2 under triple captain, else 1."""
-    return 2 if chip == "3xc" else 1
+#
+# O89: these three were defined here and are now shared with `plan_gw.py`,
+# which had the same blindness. Re-exported under their original names so
+# this module reads the same from the outside.
+CHIP_LABEL = optimise.CHIP_LABEL
+scores_all_15 = optimise.scores_all_15
+captain_copies = optimise.captain_copies
 
 
 def hindsight_ceiling(sq, chip=None):
