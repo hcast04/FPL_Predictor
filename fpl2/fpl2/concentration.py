@@ -51,6 +51,34 @@ def penalty(teams: Iterable[str], cap: int = DEFAULT_CAP,
     return float(weight) * excess(teams, cap)
 
 
+CLEAN_SHEET_POSITIONS = ("GK", "DEF")
+
+
+def shared_clean_sheet(players) -> list:
+    """
+    Held players at the SAME club who are paid by the SAME clean sheet.
+
+    `excess` and `describe` count heads, and a head-count cannot see this: a
+    goalkeeper and a defender at one club are two players, legal under any cap
+    of two, and still ONE coin flip deciding 8 points. S64 measured that pair
+    at +0.417, the largest correlation in the table and the only cell where a
+    single event pays twice.
+
+    On the GW18 2026-27 squad, Trafford and Muharemovic contributed +6.64 of a
+    +12.06 total covariance -- more than half, from one pair that both club
+    counters reported as fine.
+
+    `players` is an iterable of (name, team, position). Midfielders are left
+    out: a clean sheet pays them 1 point, not 4, and the pair this exists to
+    surface is the 4-point one.
+    """
+    by = collections.defaultdict(list)
+    for name, team, pos in players:
+        if team is not None and pos in CLEAN_SHEET_POSITIONS:
+            by[team].append(name)
+    return sorted((t, sorted(n)) for t, n in by.items() if len(n) > 1)
+
+
 def describe(teams: Iterable[str], cap: int = DEFAULT_CAP) -> str:
     """A one-line summary for output, e.g. 'BOUx3, LEEx3 (2 beyond a cap of 2)'."""
     counts = collections.Counter(t for t in teams if t is not None)

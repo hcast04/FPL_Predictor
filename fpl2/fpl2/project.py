@@ -134,6 +134,28 @@ def project(model, feats: pd.DataFrame, tf: pd.DataFrame, season: str,
     out["n_fixtures"] = out["fixtures"].astype(float)
     out["is_home"] = out["team"].map(fx["_home"]).fillna(0.5).to_numpy()
 
+    # M42. `opponents` and `kickoff_first` are DESCRIPTIVE, and `base` is the
+    # from_gw frame, so without this they ride into every projected week still
+    # naming from_gw's fixtures. `is_home` and `fixtures` directly above were
+    # already recomputed here; these two were simply missed.
+    #
+    # The MODEL never reads them -- opponent strength is built from `tgt_tf`
+    # below -- so a stale value is a READER trap rather than a wrong forecast,
+    # and that is what makes it expensive. The live GW18 archive of 2026-12-29
+    # labelled all 20 teams with GW17's pairings across all four projected
+    # weeks, and it cost twenty minutes of a deadline window to prove the
+    # forecast had NOT been built on them (20/20 teams matched the real
+    # opponent on `opp_conceded_r5`, discriminating in 16).
+    #
+    # `kickoff_first` is only overwritten when the target rows actually carry a
+    # kickoff, so a backtest -- where `tf` has no such column -- is untouched.
+    out["opponents"] = out["team"].map(
+        tgt_tf.groupby("team")["opponent"].apply(tuple))
+    if "kickoff_first" in out.columns and "kickoff" in tgt_tf.columns:
+        _ko = tgt_tf.groupby("team")["kickoff"].min()
+        if _ko.notna().any():
+            out["kickoff_first"] = out["team"].map(_ko)
+
     # own-team strength: explicitly re-pinned to `from_gw`. It is already the
     # from_gw value because `base` is the from_gw frame, but a future caller
     # passing a different base would silently leak without this.

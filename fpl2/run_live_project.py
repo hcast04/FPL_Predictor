@@ -104,7 +104,11 @@ def main():
         for tid, opp, home in ((f["team_h"], f["team_a"], True),
                                (f["team_a"], f["team_h"], False)):
             rows.append({"gameweek": f["event"], "team": teams[tid],
-                         "opponent": teams[opp], "is_home": float(home)})
+                         "opponent": teams[opp], "is_home": float(home),
+                         # M42: carried so `project` can label the projected
+                         # weeks with their own kickoff instead of GW`last`'s.
+                         "kickoff": pd.to_datetime(f.get("kickoff_time"),
+                                                   format="ISO8601", utc=True)})
     FX = pd.DataFrame(rows)
     cnt = FX.groupby(["gameweek", "team"]).size().rename("n").reset_index()
     print("   fixtures per team per gameweek: "
@@ -141,6 +145,17 @@ def main():
     syn["fixtures"] = (syn["team"]
                        .map(FX[FX["gameweek"].eq(gw)].groupby("team").size())
                        .fillna(0.0))
+    # M42. `src.copy()` brings week `last`'s DESCRIPTIVE fixture columns along
+    # and the blanking loop below clears only the STAT columns, so without this
+    # the decide-week row names last week's opponents. Fixed here as well as in
+    # `project.project` because the `to_gw == from_gw` shortcut can return
+    # `base` directly, never reaching the recompute.
+    _fxg = FX[FX["gameweek"].eq(gw)]
+    syn["opponents"] = syn["team"].map(
+        _fxg.groupby("team")["opponent"].apply(tuple))
+    if "kickoff" in _fxg.columns:
+        syn["kickoff_first"] = syn["team"].map(
+            _fxg.groupby("team")["kickoff"].min())
     for c in ("points", "minutes", "goals_scored", "assists", "clean_sheets",
               "goals_conceded", "saves", "bonus", "bps", "expected_goals",
               "expected_assists", "starts", "defensive_contribution",

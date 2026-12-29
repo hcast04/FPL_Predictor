@@ -10179,6 +10179,349 @@ Nothing in any of the four entries touches the model.
 
 ---
 
+## S78 — R66 re-priced on BOTH axes, and the "fixture clash" was backwards
+
+The user asked, on the GW18 deadline day, whether the rules HE had imposed are
+backed by evidence: "No quiero imponer nada subjetivo." Two of his rules were
+live that morning — R66 (max 2 per club) and a new one about non-starters
+(S79 below). This prices R66 against the alternative he had just rejected.
+
+### The setup
+
+GW18, after the agreed Barry -> Calvert-Lewin, three candidate second
+transfers, all legal, all affordable, scored under 3xc with
+`optimise.chip_value` and with `run_conflict.squad_variance` using S64's
+cached covariances (`fpl2_s64_pairs.pkl`, 11 seasons, control at ~0).
+
+| option | xp | sd | cov contribution | bank | clubs > 2 |
+|---|---:|---:|---:|---:|---|
+| A  no 2nd transfer | 51.03 | 11.68 | +3.93 | £0.3m | none |
+| B  Truffert -> Kayode (BRE) | 52.19 | 11.68 | +3.93 | £1.1m | none |
+| C  Truffert -> Ajayi (HUL) | 52.17 | **11.48** | **-0.78** | £1.5m | none |
+| D  Truffert -> Muharemovic (LEE) | **52.57** | 12.02 | +12.06 | £0.2m | **LEE 3** |
+
+Against B: C is **-0.02 xp and -0.20 sd**; D is **+0.38 xp and +0.34 sd**.
+
+### The clash claim was BACKWARDS and I had told the user it was a concern
+
+Option C buys Ajayi (HUL) while the squad holds Calvert-Lewin and Trafford
+(LEE), and **HUL v LEE is the GW18 fixture**. I presented that collision to
+the user as a reason to prefer Kayode, decomposing Ajayi's xp to show that
+41% of it needs a Leeds clean sheet while Calvert-Lewin is bought for Leeds
+goals. All of that arithmetic is correct and the conclusion drawn from it was
+wrong.
+
+S64 measured opposing-pair covariance at **-1.474** for attacker vs defender,
+negative in **11 of 11 seasons** against a control at +0.034. Opposing players
+HEDGE each other. Option C therefore has the LOWEST spread of the four, and
+its expected points are indistinguishable from B (-0.02). The collision is a
+mild diversification benefit, not a cost.
+
+The recommendation (Kayode) survived, because B and C are within 0.02 xp of
+each other and B leaves a simpler bank position. **The reasoning given for it
+did not.** R54 already says a confirmed mechanism must be reported with its
+size; this is the same failure one level down — a confirmed mechanism reported
+with the wrong SIGN, because "both my players are in one match" was read as
+concentration when S64 had already classified it as the opposite.
+
+**R117: a within-match pair is not concentration unless the players are on the
+SAME side. Opposing players are negatively correlated (-1.474 att_vs_def,
+11/11 seasons); same-club players are positively correlated (+3.319 def_vs_def).
+The two have opposite signs and the word "clash" hides which one is in play.**
+
+### What R66 is actually worth
+
+Option D's covariance contribution is +12.06, of which **+6.64 — more than
+half — is the single Trafford/Muharemovic pair**, two Leeds defenders sharing
+one clean sheet (p = 0.369). That is the `same_team def_vs_def` cell, S64's
+largest measured effect at +3.319, positive in 11 of 11 seasons.
+
+So R66 is **NOT subjective**. The mechanism it guards against is measured, with
+a control, across eleven seasons, and today it is the dominant term in the
+squad's covariance.
+
+**But the size is what it has always been.** +0.38 xp for +0.34 sd on a
+~52-point week, against a single-season noise floor of 112-125 (R1). Both
+sides of the trade are far below anything this project can resolve in a season,
+let alone a week. S64's verdict stands verbatim: CONFIRMED MECHANISM, MARGINAL
+EFFECT.
+
+And enforcing it is not free. M38 already measured the cost of restoring it:
+**0.00 at the GW9 wildcard, 2.81 xp over GW12-15, and -6 realised points in
+the week it was restored.**
+
+### Verdict
+
+R66 is evidence-backed as a mechanism and marginal as a quantity. M38's design
+— price it, do not forbid it, `CLUB_PENALTY = 0.0` by default — is the correct
+response and needs no change. What the user should NOT do is treat the rule as
+free: it has cost real points twice and its benefit has never exceeded the
+noise floor.
+
+**The evidence can say what each side costs. It cannot say which side to
+prefer, because that is a risk preference and not a fact.** Stated here so it
+is not mistaken for a measurement later.
+
+---
+
+## S79 — the "no non-starters" rule is already enforced for free, except under bench boost
+
+Stated by the user on 2026-12-29: never transfer in a player who will not be
+in the starting XI, unless bench boost is in force.
+
+Measured on all 2,003 legal GW18 transfers, re-optimising the XI after each:
+
+| objective | transfers with gain > 0 | of those, incoming BENCHED | best benched gain |
+|---|---:|---:|---:|
+| XI + captain | 203 | **0** | +0.00 |
+| XI + captain x3 (3xc) | 203 | **0** | +0.00 |
+| all 15 + captain (bboost) | 360 | **157** | **+1.92** |
+
+1,554 of 2,003 legal transfers (77.6%) bring in a player who would not start.
+
+**The rule has NO BITE in section B.** A benched incoming player contributes
+exactly 0 to XI+captain, so his gain is exactly +0.00 and he can never
+outrank a starter. The rule is a restatement of the objective, not a
+constraint on it. **The bench-boost exception the user attached is exactly
+right and is now measured**: under bboost all 15 score, 157 positive-gain
+moves bench the incoming player, the best worth +1.92.
+
+**Where it DOES bite: section D, the horizon.** `hz_gain` sums the objective
+over four weeks, so a player benched THIS week can rank high on later ones.
+GW18's own table had it at rank 11 of 2,003:
+
+    Verbruggen -> Tzolakis   gw_rank 548   gw_gain +0.00   hz_gain +2.85
+    Trafford   -> Tzolakis   gw_rank 696   gw_gain -0.18   hz_gain +2.68
+
+A `gw_gain` of exactly +0.00 is the signature of a benched incoming player.
+Nothing in the output says so.
+
+**R118: before coding a rule, measure whether the objective already enforces
+it. A constraint that never binds is not a safeguard — it is a belief that
+the tool is doing something it is not, and it will be trusted in the one case
+where it does not hold (here: bench boost, where the sign flips entirely).**
+
+Fix: FLAG in section D, do not filter. A hard filter would delete the point of
+a horizon. Two edge cases left to the user and NOT resolved: an enabling move
+(sell a starter for bench fodder to fund an upgrade elsewhere) is forbidden by
+the rule as stated, and the planner models only one transfer so it cannot
+express that anyway.
+
+### The exception has a trap, and the user's own squad is the case
+
+Raised by the user the same day: "compramos a Neto y aún no ha jugado ninguna
+jornada para nosotros."
+
+Checked against `entry/{id}/transfers/` and the weekly picks:
+
+    GW16  OUT Tavernier GBP6.4m  ->  IN Neto GBP6.5m
+    GW16  squad slot 13 (BENCH), multiplier 1 | played 90 min, 2 pts
+    GW17  squad slot 13 (BENCH), multiplier 0 | played 90 min, 2 pts
+    GW18  would be benched again
+
+**GW16 was the BENCH BOOST week.** The multiplier of 1 on a bench slot is the
+chip, not an error: under bboost all 15 score. So the GW16 recommendation to
+buy a player who would not start was CORRECT under the objective in force that
+week — it is the 157-of-360 case measured above — and it stopped being correct
+the moment the chip was spent. Neto has since been a bench slot that returns
+nothing, and the transfer bought roughly 2 points of one-off chip value.
+
+**The mechanism.** The planner prices ONE week. Under a chip that re-scores the
+squad (`CHIPS_THAT_RESCORE`), the set of good transfers is structurally
+different — 157 of 360 positive moves bench the incoming player, against 0 of
+203 with no chip. The chip lasts one week; the player you bought with it stays
+until you spend another transfer removing him.
+
+**R120: a transfer made under a chip that re-scores the squad must be priced
+over the weeks the player will be HELD, not the week the chip is played. The
+chip expires; the asset does not.** This is R55 ("price a HELD decision over
+the horizon it is held for") recurring one level up — there it was a wildcard
+squad priced off one gameweek, here it is a single transfer priced off one
+chip week. Second occurrence of the same error class.
+
+Fix, for O92's list: when a chip in `CHIPS_THAT_RESCORE` is in force, section B
+must ALSO show each candidate's gain under the no-chip objective, and say
+plainly which weeks of the horizon the incoming player is expected to start.
+A move that is positive only under the chip is a one-week rental being paid
+for with a permanent transfer, and the output should say so.
+
+---
+
+## M42 — the projection archive carries GW17's fixtures under a GW18 label
+
+`data/cache/proj_archive/fpl2_live_proj_gw18.pkl` has, for all 20 teams and
+all four projected weeks (GW18-21), the opponent pairings of the real **GW17**
+fixtures, home/away unchanged, the same ten pairings repeated every week. The
+archive says Ajayi (HUL) faces LIV and Calvert-Lewin (LEE) is away at AVL. The
+published GW18 fixture is **HUL v LEE**.
+
+Cause: `run_live_project.py` builds the decide-week row `syn` as a copy of
+week `last` and the blanking loop clears the STAT columns only. `opponents`
+rides along untouched.
+
+**The model is NOT affected, and this was proved rather than argued.** The
+opponent-strength features are built in `features.py` from `tf_ext`, which
+comes from the published fixture list. For all 20 teams the GW18
+`opp_conceded_r5` matches the REAL GW18 opponent — **20/20** — and in **16 of
+the 20 the real and stale values differ**, so the test discriminates rather
+than passing vacuously. `is_home` matches too.
+
+**Cosmetic, and that is what makes it expensive.** It consumed roughly twenty
+minutes of a live deadline window to prove that a forecast was not built on
+the wrong fixtures, at a point where the alternative conclusion would have
+invalidated the whole run.
+
+### Fixed
+
+The real site is `project.project`, which already recomputes `is_home` and
+`fixtures` for the target week and simply missed these two -- so one edit
+corrects ALL four projected weeks, not only the decide week. `run_live_project`
+is fixed too, because the `to_gw == from_gw` shortcut can return `base`
+directly and never reach the recompute, and it now carries each fixture's
+`kickoff` so the label can be set rather than blanked.
+
+9 tests (`fpl2/tests/test_fixture_labels.py`), no model fitted: `project` only
+needs an object with `.predict`, so a stub exercises the label logic in under
+a second. The synthetic fixture SWAPS both pairings between the two weeks so a
+stale frame is detectable on every team rather than on some of them -- and a
+test asserts that swap, because without it the rest of the file is vacuous.
+
+Three negative controls, all failed correctly:
+
+| control | result |
+|---|---|
+| remove the `opponents` recompute | 2 failed -- *"gw3 was labelled with gw2's fixtures"*, M42 verbatim |
+| remove the `kickoff_first` recompute | 1 failed |
+| remove the `.notna().any()` guard | 1 failed |
+
+The third control exists because that guard was initially UNTESTED: the only
+case covering it had no `kickoff` column at all, which the FIRST guard catches,
+so the second was never exercised. R113 -- a branch only wrong under a
+condition the fixture has not met is untested, not correct. The missing case is
+the one the live run actually produces: `tf_ext` concatenates played rows
+carrying no kickoff onto future rows that do, so the column exists and half of
+it is NaN.
+
+**DECLARED GAP: the `run_live_project` half is not unit-tested.** It sits
+inside `main()` behind API calls and a panel rebuild, exactly as O91's producer
+side did. The archive on disk was deliberately NOT regenerated either --
+re-running the producer would have overwritten the GW18 forecast the user had
+already decided on. That half is verified by reading, not by executing.
+
+**R119: a descriptive column that no longer means what its name says is a trap
+even when nothing reads it. It costs nothing until someone trusts it, and then
+it costs the credibility of the whole artefact.** Same family as R95 —
+`exists()` is not a validity check — one level down, at the column.
+
+---
+
+## M43 — defensive-contribution points are predicted at exactly zero, cause not traced
+
+In the live GW18 projection `pred_defensive_return_prob` is identically zero:
+min 0.0000, max 0.0000, nonzero count 0, over 691 rows. The model assigns zero
+value to a real FPL scoring category.
+
+`rates.py` has the machinery. `fit_defensive_within_season` (L376) fits on
+earlier gameweeks of the same season; `predict` seeds the column to 0.0 (L412)
+before filling it. The all-zero output means the fit returned early
+(`dd.empty or dd["y_defensive_return"].sum() == 0`, L388) or the per-position
+guard rejected every bucket (`nunique() < 2 or len(sub) < 200`, L392).
+
+**WHICH branch has NOT been established and no cause is claimed here.**
+
+Context already in the ledger: `defensive_contribution` is recorded as 0.00
+before 2025-26, so three of five training seasons teach the model it is always
+zero; and only 2 of the top 10 defenders average 10+ DC, so "DC is not what is
+scoring them". The cost may well be small.
+
+**It is NOT measured, so this is not yet a defect.** Next step: trace the
+branch, then price it as S70 priced a frozen Understat — refit with and
+without over the holdout seasons, with an MDE attached. Until then it is an
+observation with an unknown sign.
+
+---
+
+## O92 — the planner now says what it could already see
+
+Four display changes. No objective is touched, and that is deliberate: the
+optimiser maximises `sum(xp)`, expectation is linear, and **the optimiser is
+not wrong to ignore covariance** (S64). S64's verdict is CONFIRMED MECHANISM,
+MARGINAL EFFECT at 0.62 sd; S64 also showed its own one-week recommendation
+flipped sign once the horizon was made honest (R55); and O84 found no evidence
+the horizon objective beats the simpler per-player one. Three reasons not to
+optimise this, and one reason to print it.
+
+| change | what it says |
+|---|---|
+| the club cap is counted on the **XI** | the squad count stays one line down, weaker. Under bench boost the SQUAD is the right set, because all fifteen score |
+| **shared clean sheet** named | two held players at one club paid by ONE event -- S64's largest cell, +3.319, 11/11 seasons |
+| **`starts`** in section D | the incoming player does not make THIS week's XI (S79) |
+| **`gain_nc`** in section B | the same move valued with no chip, when a re-scoring chip is in force (R120) |
+
+The first was raised by the user: "si en mi XI titular no estan los 3, la
+regla no deberia aplicarse." Structurally right -- R66 guards VARIANCE and a
+benched player contributes none. It did NOT change the GW18 decision, because
+all three Leeds players would have STARTED and the +0.38 gain existed BECAUSE
+Muharemovic started, so the gain and the exemption were the same fact.
+
+### What the live diff showed
+
+Suite 525 -> **559**. `plan_gw` run before and after on live GW18 data, both
+arms: **every xp, gain, hz_gain and rank byte-identical**, only new lines. The
+`starts` column found exactly the row S79 predicted:
+
+    Verbruggen  Tzolakis   gw_rank 548   gw_gain +0.00   hz_gain +2.85   NO
+
+`gain_nc` equals `gain` on every GW18 row, and that is the correct reading:
+triple captain multiplies only Haaland, who is in no candidate, so no transfer
+changes value under it. The column earns its place under bench boost, where
+157 of 360 positive moves bench the incoming player.
+
+### Two negative controls that did NOT fail, and what they cost
+
+**NC-e passed with all fourteen tests green.** Reverting the XI count to the
+squad count changed nothing any test could see, because the block lived inside
+`main()`. Extracted to `concentration_lines(squad, xi, chip, cap)` and
+re-controlled: 2 failures. Same shape and same remedy as O90's `bank_aft`, and
+the SIXTH vacuous control caught on this project. The fixture had to be built
+so the XI and the squad DISAGREE -- two Leeds in the eleven, a third on the
+bench -- and a test asserts that disagreement, or every other assertion would
+pass on either set.
+
+**NC-g passed because the control was broken, not the test.** The mutation
+`[] or cc.shared_clean_sheet(...)` evaluates to the original call. R112 says a
+negative control must prove it changed the CODE; this one proved it changed the
+TEXT. Redone as `[] and ...`: 2 failures.
+
+### A defect no test could catch, and the live diff did
+
+The first version of O92 computed `gain_nc` for all 2,003 candidates and never
+added it to the printed column list. The value was collected and dropped. No
+test failed, because the column list was a literal inside `main()`. Nothing was
+wrong except that the user would never see the number.
+
+Extracted to `transfer_columns(has_penalty, has_gain_nc, targets)`, 6 tests,
+three controls -- never adding it, appending it at the end instead of beside
+`gain`, showing it with no chip -- 2, 2 and 3 failures.
+
+**R121: a value computed and not printed is indistinguishable, from outside,
+from a value never computed. The before/after diff of a real run is the only
+check that sees it, and it belongs in the procedure BESIDE the test suite, not
+after it.** R111 said the caveat belongs beside the number; this is the same
+rule failing one step earlier -- the number never reached the page at all.
+
+### Sequencing
+
+Landed AFTER the GW18 deadline decisions were made, not between the forecast
+and the deadline. M38 is explicit that "a decision tool that silently changes
+its advice is worse than one that cannot express a preference", and the
+byte-identical diff above is what makes that claim checkable rather than
+asserted.
+
+---
+
+---
+
 # Appendix — script index
 
 | Script | Answers |
@@ -10250,3 +10593,5 @@ Nothing in any of the four entries touches the model.
 | `fpl2/tests/test_chip_objective.py` | Does the planner price the week under the chip that will be played? (O89, R111) |
 | `fpl2/tests/test_cash.py` | Does the planner say what the bank holds after the move, and what that forecloses? (O90, R111, R112) |
 | `fpl2/tests/test_chip_handoff.py` | Does the chip policy's decision reach the planner as an artefact, keyed by its week? (O91, O76, R95) |
+| `fpl2/tests/test_fixture_labels.py` | Does a projected week carry ITS OWN opponents and kickoff, not the decide week's? (M42, R119) |
+| `fpl2/tests/test_o92_output.py` | Does the planner report XI concentration, the shared clean sheet, and transfers whose incoming player does not start? (O92, S79, R120) |

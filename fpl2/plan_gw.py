@@ -235,7 +235,63 @@ def target_reach(target, squad_after, bank_left, soft_cap, hard_cap):
     return "ok", detail
 
 
-def candidate_row(out_row, in_row, bank, base, total, club_delta, new_cap):
+def transfer_columns(has_penalty: bool, has_gain_nc: bool,
+                     targets: list) -> list:
+    """
+    Which columns section B prints.
+
+    EXTRACTED for the same reason as `concentration_lines`: the first version
+    of O92 computed `gain_nc` for all 2,003 candidates and never added it to
+    this list, so the no-chip gain was collected and silently dropped. R111 --
+    a caveat belongs in the OUTPUT, beside the number it conditions -- and the
+    live before/after diff is what caught it, not a test.
+
+    `gain_nc` sits immediately after `gain` so the two readings of the same
+    move are adjacent: a row where `gain` is large and `gain_nc` is near zero
+    is a one-week rental being bought with a permanent transfer (R120).
+    """
+    cols = (["out", "in", "in_team", "spend", "bank_aft", "raw_gain",
+             "club_cost", "gain", "new_cap"] if has_penalty else
+            ["out", "out_xp", "in", "in_team", "in_xp", "spend", "bank_aft",
+             "gain", "new_cap"])
+    if has_gain_nc:
+        cols.insert(cols.index("gain") + 1, "gain_nc")
+    return cols + list(targets)
+
+
+def concentration_lines(squad, xi, chip, cap) -> list:
+    """
+    The club-concentration block for section A.
+
+    EXTRACTED, not inlined, because the inline version was unreachable from a
+    test: a negative control that reverted the XI count to the squad count
+    left all fourteen tests passing. O90 hit the identical shape with
+    `bank_aft` and the answer was the same one. A display line that no test
+    can reach is a line that will be wrong silently.
+
+    The cap is counted on the ELEVEN. R66 guards VARIANCE (S64/M38) and a
+    benched player scores nothing, so he contributes none -- the user's point:
+    "si en mi XI titular no estan los 3, la regla no deberia aplicarse." Under
+    bench boost all fifteen score, so there the SQUAD is the right set and the
+    XI is the wrong one.
+    """
+    boost = optimise.scores_all_15(chip)
+    rows = squad if boost else xi
+    label = "SQUAD (bench boost: all 15 score)" if boost else "XI"
+    out = [f"\n  clubs in the {label}: {cc.describe(rows.team, cap)}"]
+    if not boost:
+        out.append(f"  clubs in the squad: {cc.describe(squad.team, cap)}"
+                   f"   (weaker: a benched player scores nothing)")
+    for t, names in cc.shared_clean_sheet(
+            zip(rows.name, rows.team, rows.position)):
+        out.append(f"  !! {' and '.join(names)} ({t}) are paid by the SAME "
+                   f"clean sheet -- S64's largest pair, +0.417. One event, "
+                   f"both returns.")
+    return out
+
+
+def candidate_row(out_row, in_row, bank, base, total, club_delta, new_cap,
+                  in_starts=None, gain_nc=None):
     """
     One row of the transfer table.
 
@@ -247,12 +303,18 @@ def candidate_row(out_row, in_row, bank, base, total, club_delta, new_cap):
     squad already over the cap is not charged for standing still.
     """
     spend = float(in_row.cost) - float(out_row.cost)
-    return {"out": out_row["name"], "out_xp": out_row.xp,
-            "in": in_row["name"], "in_team": in_row.team, "in_xp": in_row.xp,
-            "spend": spend, "bank_aft": bank - spend,
-            "gain": total - base - club_delta,
-            "raw_gain": total - base, "club_cost": -club_delta,
-            "new_cap": new_cap}
+    row = {"out": out_row["name"], "out_xp": out_row.xp,
+           "in": in_row["name"], "in_team": in_row.team, "in_xp": in_row.xp,
+           "spend": spend, "bank_aft": bank - spend,
+           "gain": total - base - club_delta,
+           "raw_gain": total - base, "club_cost": -club_delta,
+           "new_cap": new_cap}
+    # O92. Both optional, so every existing caller and test is unaffected.
+    if in_starts is not None:
+        row["in_starts"] = bool(in_starts)
+    if gain_nc is not None:
+        row["gain_nc"] = float(gain_nc)
+    return row
 
 
 def resolve_target(pool, name):
@@ -428,8 +490,15 @@ def rank_horizon(T, sq_h, avail, wide, gws, chip=None, chip_gw=None):
         v = horizon_value(ns, gws, chip, chip_gw)
         if not np.isfinite(v):
             continue
-        rows.append({"out": r["out"], "in": r["in"], "gw_rank": rank,
-                     "gw_gain": r["gain"], "hz_gain": v - hz_base})
+        row = {"out": r["out"], "in": r["in"], "gw_rank": rank,
+               "gw_gain": r["gain"], "hz_gain": v - hz_base}
+        # O92/S79. A `gw_gain` of exactly +0.00 is the signature of an
+        # incoming player who does not make THIS week's XI, and the horizon
+        # can rank him highly on later weeks alone. Verbruggen -> Tzolakis sat
+        # at rank 11 of 2,003 in GW18 on +0.00 this week and +2.85 over four.
+        if "in_starts" in r.index:
+            row["starts"] = "yes" if r["in_starts"] else "NO"
+        rows.append(row)
     if not rows:
         return pd.DataFrame(), hz_base
     return (pd.DataFrame(rows).sort_values("hz_gain", ascending=False),
@@ -586,12 +655,19 @@ def main():
         print(f"  bench: {', '.join(bn.name)}  ({bn.xp.sum():.2f} xp, does NOT "
               f"score)")
 
+    for _line in concentration_lines(squad, xi, chip, CLUB_CAP):
+        print(_line)
+
     print("\n" + "=" * 66)
     print(f"B. BEST SINGLE TRANSFER (one free, no hit)  "
           f"[gain in {objective_label(chip)}]")
     print("=" * 66)
     rows = []
     held = set(squad.id)
+    # O92/R120: the same squad valued with NO chip, so a move that is positive
+    # only because of the chip can be named as such.
+    base_nc = (optimise.chip_value(squad, "xp", None)[2]
+               if chip in optimise.CHIPS_THAT_RESCORE else None)
     for _, o in squad.iterrows():
         cand = avail[(avail.position == o.position) & (~avail.id.isin(held)) &
                      (avail.cost <= o.cost + bank + 1e-9)]
@@ -601,14 +677,30 @@ def main():
                 continue
             ns = pd.concat([squad[squad.id.ne(o.id)],
                             pd.DataFrame([i])], ignore_index=True)
-            _, nc, tot = best(ns)
+            nxi_c, nc, tot = best(ns)
             if np.isfinite(tot):
+                # O92/S79. `best` already builds the XI; it was discarded.
+                # "does the incoming player actually start?" therefore costs
+                # nothing, and section D cannot answer it without this.
+                starts = bool(nxi_c is not None and i.id in set(nxi_c.id))
+                # O92/R120. Under a chip that RE-SCORES the squad the set of
+                # good transfers is structurally different -- 157 of 360
+                # positive moves bench the incoming player under bench boost,
+                # against 0 of 203 with no chip. The chip lasts one week; the
+                # player stays. Neto was bought in GW16 under exactly this and
+                # has never started since.
+                g_nc = None
+                if chip in optimise.CHIPS_THAT_RESCORE:
+                    _, _, t_nc = optimise.chip_value(ns, "xp", None)
+                    if np.isfinite(t_nc):
+                        g_nc = t_nc - base_nc
                 # the PRICE of concentration, charged only on the change so a
                 # squad already over the cap is not penalised for standing still
                 dp = (cc.penalty(club, CLUB_CAP, CLUB_PENALTY)
                       - cc.penalty(squad.team, CLUB_CAP, CLUB_PENALTY))
                 rows.append(candidate_row(o, i, bank, base, tot, dp,
-                                          nc["name"]))
+                                          nc["name"], in_starts=starts,
+                                          gain_nc=g_nc))
     T = pd.DataFrame(rows)
     if T.empty:
         print("  no legal transfer found"); return
@@ -642,19 +734,21 @@ def main():
             col.append(v); det.append(d)
         T_SHOW[t["name"][:10]] = col
         T_SHOW[f"_detail_{t['name']}"] = det
-    cols = ["out", "out_xp", "in", "in_team", "in_xp", "spend", "bank_aft",
-            "gain", "new_cap"]
-    if CLUB_PENALTY:
-        cols = ["out", "in", "in_team", "spend", "bank_aft", "raw_gain",
-                "club_cost", "gain", "new_cap"]
-    cols += [t["name"][:10] for t in tgts]
+    cols = transfer_columns(bool(CLUB_PENALTY), "gain_nc" in T_SHOW.columns,
+                            [t["name"][:10] for t in tgts])
     print(T_SHOW[cols].to_string(index=False, formatters={
         "out_xp": "{:.2f}".format, "in_xp": "{:.2f}".format,
         "spend": "£{:+.1f}m".format, "bank_aft": "£{:.1f}m".format,
-        "gain": "{:+.2f}".format,
+        "gain": "{:+.2f}".format, "gain_nc": "{:+.2f}".format,
         "raw_gain": "{:+.2f}".format, "club_cost": "{:+.2f}".format}))
     print(f"  showing the top {len(T_SHOW)} of {len(T):,} legal transfers by "
           f"THIS WEEK's gain; section D re-ranks all {len(T):,} over the horizon")
+    if "gain_nc" in T_SHOW.columns:
+        print(f"  `gain_nc` is the SAME move valued with NO chip. The chip "
+              f"lasts one week and the player does not: a row whose gain "
+              f"collapses without it is a one-week rental bought with a "
+              f"permanent transfer. Neto (GW16, bench boost) was exactly "
+              f"that and has not started since. (R120)")
     print(f"  squad clubs: {cc.describe(squad.team, CLUB_CAP)}"
           + (f"   | penalty £{CLUB_PENALTY:.2f} xp per player beyond {CLUB_CAP}"
              if CLUB_PENALTY else "   | CLUB_PENALTY=0 (off)"))
@@ -797,6 +891,12 @@ def main():
     if len(H2) > len(shown):
         print(f"  ... {len(H2) - len(shown):,} further candidates ranked and "
               f"not shown (all {len(H2):,} were scored over the horizon)")
+    if "starts" in shown.columns and (shown["starts"] == "NO").any():
+        _n = int((shown["starts"] == "NO").sum())
+        print(f"  `starts` = NO on {_n} of the {len(shown)} rows above: that "
+              f"player does NOT make THIS week's XI, so his entire ranking "
+              f"comes from GW{gws[1] if len(gws) > 1 else gws[0]} onward. "
+              f"Buying him spends a transfer now for points later. (S79)")
     best_hz, best_gw = H2.iloc[0], H2.sort_values("gw_gain", ascending=False).iloc[0]
     print(f"\n  `gw_gain` is {objective_label(chip)} for GW{target}; "
           f"`hz_gain` sums the weekly objective over GW{gws[0]}-{gws[-1]}")
