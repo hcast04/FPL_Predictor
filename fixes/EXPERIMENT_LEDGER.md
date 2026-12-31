@@ -10688,6 +10688,210 @@ is the same error on the other axis -- the right horizon, the wrong chooser.
 
 ---
 
+## S81 — GW18 scored by the instrument; S80's integers did not move
+
+Measured 2026-12-31 at roughly 12:10 UTC, when GW18 finally reached
+`data_checked=True`. This is the entry S80 said was missing, produced by
+`run_gw_review.py` as that entry promised, refitting nothing. The forecast is
+`data/cache/proj_archive/fpl2_live_proj_gw18.pkl`, written 2026-12-29T14:04:34Z
+with information through GW17 -- genuinely ex-ante, archived before the
+deadline by O76's per-week archive.
+
+### Four live weeks, and the ranking still has not broken
+
+| | GW15 (S76) | GW16 (S77) | GW17 (S77) | **GW18** |
+|---|---:|---:|---:|---:|
+| players with a fixture | 679 | 683 | 686 | **691** |
+| sum xp | 761.2 | 785.4 | 752.9 | **750.4** |
+| sum actual | 924.0 | 921.0 | 921.0 | **950.0** |
+| ratio | 0.824 | 0.853 | 0.817 | **0.790** |
+| **spearman** | **0.6793** | **0.7269** | **0.7213** | **0.6761** |
+| MAE | 1.150 | 1.073 | 1.032 | **1.125** |
+| RMSE | 2.264 | 2.134 | 2.044 | **2.266** |
+| minutes spearman | 0.7802 | 0.7875 | 0.7692 | **0.7539** |
+| predicted starters / actual 60+ | 204/206 | 203/204 | 201/208 | **198/210** |
+
+GW18's spearman sits INSIDE the holdout band of 0.661-0.709, where GW15 also
+sat; GW16 and GW17 sat above it. S77's caveat is repeated here unchanged and
+is the important part: the band is the spread of a SEASON-level holdout
+spearman, a single gameweek is a different statistic with a different sampling
+distribution, and reading one week against that band borrows a threshold
+across statistics (R27). The honest reading remains the weak one -- **four
+live weeks have produced nothing that looks like a broken ranking.**
+
+GW18 is the WEAKEST of the four on every line: lowest ratio, lowest spearman,
+highest RMSE, and the widest miss on starters (198 predicted against 210). It
+is still in band. Nothing here is a trend; four points is four points.
+
+### The level gap is appearance mass, for the fourth time (R102)
+
+| cohort | n | sum xp | actual | ratio |
+|---|---:|---:|---:|---:|
+| played 60+ | 210 | 484.9 | 827 | 0.586 |
+| played 1-59 | 97 | 129.5 | 123 | 1.053 |
+| **did not play** | **384** | **135.9** | **0** | -- |
+
+384 players carried 135.9 points of appearance probability and returned
+nothing. The 0.790 ratio is that, not an 18% under-prediction.
+
+### Deciles
+
+Monotone from decile 5 to decile 10 (0.40->0.68, 0.87->1.43, 1.38->1.64,
+1.97->2.22, 2.64->3.06, 3.43->4.52). Two inversions, at deciles 2 and 4,
+where predicted xp is 0.02 and 0.11 -- noise at that level, and not the
+rotation-risk band where S76 and S77 found the real under-prediction.
+
+### S80 IS RE-VERIFIED AND NOTHING MOVED
+
+S80 was written against provisional points and carried an explicit obligation
+to re-check. Every integer in it survives the final data unchanged: 77 points,
+XI 40.96 xp against 73 actual, squad15 50.72 against 82, and every individual
+error in its squad table. The four decision prices (+5, -1, +13, +4) stand,
+and so does R66's -7. **S80 does not need amending; it needs this entry beside
+it.**
+
+### R115 DID NOT BITE THIS WEEK, and that is worth recording
+
+R115 says the provisional gameweek average flatters by 3-5 points. On the
+strength of it I told the user that GW18's +21 margin over the average was a
+ceiling. **The provisional average was 56 and the final average is 56.** The
+margin was real.
+
+One observation does not refute R115 -- it was itself drawn from a small
+number of weeks -- but a rule that has been used to discount a live number
+should be checked whenever the chance arises, and this is the check. It
+failed. R115 should be treated as "sometimes, by an amount nobody has sized"
+until someone measures it over the season, which nobody has.
+
+### A STATISTIC I REPORTED THAT WAS NOT COMPARABLE TO ANYTHING
+
+Before the instrument would run, I computed calibration by hand in the
+scratchpad and reported MAE 2.089, Pearson 0.299 and spearman 0.329. Those
+were computed over the 307 players who APPEARED. The instrument computes over
+all 691 with a fixture and reports MAE 1.125 and spearman 0.6761.
+
+Neither arithmetic is wrong. The error was presenting a cohort-conditioned
+statistic as calibration and implicitly inviting comparison with a holdout
+band computed on a different population -- R27 again, committed by me within
+hours of quoting it. The instrument exists precisely so that the population is
+not a free choice made fresh each week.
+
+### Where the top end landed
+
+The model's top 15 by xp returned 78 against 62.4 predicted. Its number one,
+Haaland, scored 2 on 5.67 xp -- under a triple captain (S80). Of the ten
+highest actual scorers, the model ranked them 11, 82, 6, 72, 20, 42, 99, 323,
+30 and 66. **Wirtz at rank 82 scoring 16 is the GW18 decision from S80, and it
+is the second-worst-ranked of the ten.** Stach at rank 323 scored 14 in 29
+minutes; nothing in this model is meant to catch that.
+
+Perfect hindsight from the held 15 was 111 points. The script prints its own
+caveat and it is repeated here: hindsight has NO null attached, it is not a
+verdict on the decisions, and this project does not have the shuffle control
+that would make it one.
+
+---
+
+## O93 — the free-hit squad is built by an objective that pays for a bench it cannot score
+
+Observed 2026-12-31 while building the GW19 free-hit squad. **No code was
+changed and none is proposed here.** This records a size and a gap.
+
+### What was observed
+
+`build_wildcard_now.py` calls `optimise.optimise_squad(pool, "xp",
+budget=budget)` and does not pass `bench_weight`, so it takes the default of
+1.0. The default's own docstring calls it "wrong but kept":
+
+> FPL scores eleven players, not fifteen. Maximising over fifteen makes the
+> optimiser pay full price for bench points it can never score.
+
+That is kept deliberately, so every result recorded before 2026-10-22 keeps
+its meaning, and it is the right call for a ledger. But under a **free hit**
+the argument against it is stronger than under a wildcard: the squad is
+discarded after one week, so the bench has only its autosub value and no
+tenure value at all. The GW19 squad it produced spends **£18.8m on four bench
+players worth 13.4 xp that cannot score.**
+
+### The size, measured
+
+GW19 projection, budget £102.3m, 484 available players. XI + captain:
+
+| club cap | w=1.0 | w=0.5 | w=0.25 | w=0.0 |
+|---|---:|---:|---:|---:|
+| max 3 | 50.35 | 50.35 | 50.75 | 50.85 |
+| **max 2 (R66)** | **50.18** | **50.18** | **50.46** | **50.76** |
+
+So lowering the weight is worth **+0.28 at w=0.25 and +0.58 at w=0.0**, and
+w=0.5 changes nothing at all. Bench cost falls from £18.8m to £15.5m and bench
+xp from 13.36 to 2.45 at w=0.0 -- which is the all-cheap bench the docstring
+warns is an overcorrection, because autosubs are real.
+
+**It bites harder as the budget tightens.** The API reports purchase prices,
+and a free hit spends at SELLING price, so the real budget is roughly £1m
+lower across a squad. Re-run at lower budgets, cap 2:
+
+| budget | w=1.0 | w=0.25 |
+|---|---:|---:|
+| £102.3m | 50.18 | 50.46 |
+| £101.8m | 50.16 | 50.43 |
+| £101.3m | 50.16 | 50.16 |
+| £100.8m | **49.58** | **50.16** |
+
+At £100.8m the default objective gives up 0.58 xp that a lower weight keeps.
+Slack hides the defect; a tight budget exposes it.
+
+### WHY THIS IS NOT BEING ACTED ON
+
+The project has already measured this knob and found nothing:
+
+- **F25 refuted**, -13.9 to -21.8, all arms straddling zero.
+- **O37's dense sweep**: 16 values of `bench_weight` across 3 holdout seasons
+  produced no curve. "`bench_weight` is therefore NOT optimisable."
+- **S27's "338-point swing" was retired** as fork variance.
+
+Against that, +0.28 xp on one squad in one week is nothing. R1's noise floor
+is 150 points a season. Changing a default on this evidence would be exactly
+the mistake the ledger exists to prevent.
+
+### THE GAP, STATED PLAINLY
+
+**Every one of those measurements is a SEASON-level simulation of squad
+building, where the bench is held for many weeks and autosubs accumulate. None
+of them is a one-week disposable squad.** A free-hit bench is held for 90
+minutes of autosub exposure and then deleted. That the knob is flat over a
+season says nothing about whether it is flat in this case, and nobody has
+measured it.
+
+What would settle it is not a sweep. It is the same shape as S70: price the
+two objectives over the holdout seasons **restricted to one-week disposable
+squads**, with an MDE attached, and see whether the difference clears it.
+Until then this is an observation with a size, not a finding.
+
+### R123
+
+**R123: a parameter measured as flat under one objective has not been measured
+under a different one. "Not optimisable" is a statement about the experiment
+that produced it, not about the parameter.** F25 and O37 both swept
+`bench_weight` for a KEPT squad; the free-hit case changes what the bench is
+for, and inherits neither their null nor their MDE. This is R27 one level up:
+R27 forbids borrowing a threshold across statistics, R123 forbids borrowing a
+null across objectives.
+
+### What this entry does not have
+
+- No code change, so no test and no negative control. There is nothing to
+  control: the squads above were produced by calling the shipped
+  `optimise_squad` with different arguments from a scratchpad script, and the
+  repository is untouched.
+- No measurement of the one-week case, which is the whole question.
+- The GW19 free-hit squad actually recommended to the user was the **shipped
+  w=1.0, cap 2** squad at 50.18, not any variant above. Recommending a
+  configuration on the strength of an unmeasured +0.28 would have been the
+  error this entry is about.
+
+---
+
 ---
 
 # Appendix — script index
