@@ -10520,6 +10520,174 @@ asserted.
 
 ---
 
+## S80 — GW18 decisions priced against what happened (PROVISIONAL)
+
+**This entry is NOT the GW18 scoring run, and must not be read as one.**
+Measured 2026-12-31 at 10:37 UTC. All ten GW18 fixtures read
+`finished=True, finished_provisional=True`, but the EVENT reads
+`finished=False, data_checked=False`, and `run_gw_review.py` refuses it with
+its own words: *"not final, refusing to score it. Bonus and the last fixtures
+are still outstanding."* That refusal is correct and was not worked around.
+The population scoring -- spearman, MAE, the cohort split, the deciles --
+belongs in a later entry produced by that script once the event closes.
+
+What is recorded here is narrower and survives a small bonus correction: the
+four DECISIONS taken for GW18 and what the alternatives on the table actually
+returned.
+
+### Provenance
+
+| | |
+|---|---|
+| forecast | `data/cache/proj_archive/fpl2_live_proj_gw18.pkl` (written 2026-12-29, information through GW17) |
+| outcomes | `/api/event/18/live/`, `/api/entry/<id>/event/18/picks/`, `/api/bootstrap-static/` |
+| refitted | nothing |
+| produced by | a scratchpad script, NOT a committed one -- **a declared R91 gap**, see "What this entry does not have" |
+
+### Headline
+
+77 points. Provisional gameweek average 56, so +21 -- and R115 says the
+provisional average flatters by 3-5 points, so +21 is the ceiling of that
+margin, not the floor. Overall rank 4,509,652 -> 3,717,547. Bench 9. Two
+transfers, no hit. Chip played: triple captain.
+
+### The squad, forecast against outcome
+
+| player | xp | actual | err |
+|---|---:|---:|---:|
+| Wirtz | 2.85 | **16** | +13.15 |
+| Rogers | 3.91 | **16** | +12.09 |
+| Barnes | 3.62 | **15** | +11.38 |
+| Thiaw | 2.94 | 5 | +2.06 |
+| Trafford | 4.08 | 6 | +1.92 |
+| Calvert-Lewin | 4.35 | 6 | +1.65 |
+| Odegaard | 3.84 | 4 | +0.16 |
+| De Cuyper | 2.51 | 2 | -0.51 |
+| N.Jackson | 4.10 | 2 | -2.10 |
+| Haaland (x3) | 5.67 | 2 | -3.67 |
+| Ajayi | 3.08 | **-1** | -4.08 |
+
+XI with no chip: 40.96 xp against 73 actual. Bench: 9.76 xp against 9 actual
+-- the only part of the week the forecast got right.
+
+### The four decisions, priced through the planner's OWN selection rule
+
+This is the part that was got wrong first time and is stated carefully here.
+A counterfactual is not "what did the player I rejected score"; it is "what
+would the squad I would have held have SCORED, after the selection rule that
+would actually have run chose its XI". Those are different numbers.
+
+| decision | counterfactual that would have run | realised |
+|---|---|---:|
+| Barry -> Calvert-Lewin | Barry 1, both start | **+5** |
+| Truffert -> Ajayi | Ajayi -1 vs **Mfuni 0** | **-1** |
+| started Wirtz over the planner's Neto | planner XI 60 vs held XI 73 | **+13** |
+| triple captain on Haaland | Haaland 2, so the chip doubled 2 | **+4** (expected +5.67) |
+
+**Why the Truffert line is -1 and not -5.** Truffert did not play (suspended,
+0 minutes). The tempting arithmetic is "the XI would have started N.Williams,
+who scored 4, so Ajayi cost 5". It would not have. `plan_gw.adjust` scales xp
+by chance of playing, which puts suspended Truffert at 0.00 and benches him;
+the third starting defender is then the highest remaining xp, which is
+**Mfuni at 1.94**, not N.Williams at 1.36. Mfuni scored 0. N.Williams'
+4 points were only reachable by a bench ordering nothing would have produced
+ex ante.
+
+**The planner, obeyed exactly, scores 64 this week** (XI 60, plus 2 for the
+tripled captain). The squad as held scored 77. **The two human overrides --
+starting Wirtz, and the second transfer -- are worth +13 net**, essentially
+all of it Wirtz.
+
+### R66 cost 7 realised points, and this is the SECOND such observation
+
+S78 priced four options for the second transfer. Option D, Truffert ->
+Muharemovic (LEE), was the highest-xp option on the board (+0.38 over the
+chosen one) and was rejected under R66's max-2-per-club preference, because
+the squad already held Trafford and Calvert-Lewin.
+
+| | xp | actual |
+|---|---:|---:|
+| Muharemovic (LEE) -- rejected under R66 | 3.478 | **6** |
+| Ajayi (HUL) -- chosen | 3.081 | **-1** |
+
+**7 points forgone.** M38 records the rule costing -6 realised points when it
+was restored over GW12-15. That is now **two observations, both negative,
+totalling -13**.
+
+**This does not demote R66 and must not be read as doing so.** Two draws is
+not a measurement; R1's season-total noise floor is 150 and a single-season
+floor is 112-125, so -13 is not distinguishable from nothing. S78 also
+measured the mechanism the rule is actually buying, and it was real: option D
+carried squad covariance +12.06, of which **+6.64 came from the single
+Trafford/Muharemovic pair** -- two Leeds defenders paid by one clean sheet,
+S64's largest same-team term. Leeds kept that clean sheet. The rule paid a
+variance premium and the variance landed on the favourable side; we were on
+the other side of the trade twice.
+
+What this entry claims is only the bookkeeping: **the premium is being paid
+in realised points, it has now been charged twice, and nothing yet prices the
+protection it buys over a season.** That measurement does not exist and is
+named as open below.
+
+### The Ajayi draw
+
+S78 chose Ajayi over Kayode and Muharemovic partly because it carried the
+lowest squad sd of the four options (11.48 against 11.68) with xp within 0.02
+of the best. HUL lost 0-5; Ajayi took a yellow and -16 bps for -1 point.
+
+**This is one draw and it is not evidence the hedge was wrong.** It is
+recorded because R54 asks for sizes, and because the opposite reading -- "the
+variance argument failed" -- is the one a reader will reach for. The variance
+argument makes no claim about a single week. What would refute it is a
+measured distribution, not this.
+
+### Wirtz: the forecast knew why it was wrong
+
+Wirtz was forecast at 2.85 and benched by the planner. He played 90 and
+scored 16. The cause is visible in the features and was visible before the
+deadline: a 19-minute substitute appearance in GW17 -- his only one in 17
+matches -- dragged `minutes_r3` to 66.3 and `starts_r3` to 0.667, giving
+p_start 0.712 and 56.5 expected minutes. Per-90 rates were unchanged and
+matched Rogers almost exactly (xg .183/.176, xa .199/.167, bonus .413/.407).
+The API carried status `a`, chance 100, no news.
+
+**A single short appearance moving a three-week window is a known and
+intended property of the rolling features, not a defect**, and this entry
+does not propose changing it. It is logged because it is the second live week
+where the gap between "the model's minutes prior" and "a human reading the
+team news" was the largest single decision of the week, and because if it
+recurs it becomes a measurable question rather than an anecdote.
+
+### R122
+
+**R122: a counterfactual must be priced through the selection rule that would
+actually have run, not through the raw forecast. The alternative squad does
+not score its best eleven in hindsight; it scores the eleven its own
+objective would have picked.** The first version of this review valued the
+rejected Truffert branch at -5 by silently assuming an XI nothing would have
+chosen. R55 says price a held decision over the horizon it is held for; R122
+is the same error on the other axis -- the right horizon, the wrong chooser.
+
+### What this entry does not have
+
+- **The population scoring.** Pending `data_checked`. `run_gw_review.py` is
+  the instrument and it refused; it has not been run on GW18.
+- **A committed script.** The counterfactuals above were computed in the
+  scratchpad. That is an R91 gap, stated rather than hidden: the inputs are
+  named above and the arithmetic is four subtractions, but no repository code
+  reproduces this table. If these counterfactuals are wanted every week, they
+  need a script and tests like every other instrument here.
+- **Provisional points.** Bonus is applied but the event is not
+  `data_checked`. Every integer in this entry can still move. It must be
+  re-verified against the final live endpoint before anything downstream
+  leans on it.
+- **A season-level price for R66.** Still unmeasured. S78 priced one week on
+  both axes; nobody has run the rule forward over a holdout to see what the
+  variance reduction is worth against what it costs in expectation. Until
+  that exists, the realised tally here is bookkeeping, not evidence.
+
+---
+
 ---
 
 # Appendix — script index
